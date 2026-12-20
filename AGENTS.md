@@ -13,7 +13,7 @@ cosmic-oled-guard is a single Rust crate building two COSMIC (Wayland) binaries:
 | Format | `cargo fmt` |
 | Live check, no overlay | `./target/debug/cosmic-oled-guard --dry-run --timeout 5s -v` |
 | Live overlay (COVERS THE SCREEN) | `./target/release/cosmic-oled-guard --timeout 3s --mode refresh --fade 0s -v` |
-| Build RPM + DEB into `dist/` | `packaging/package.sh` (`rpm`, `deb`, `clean` subcommands) |
+| Build RPM + DEB into `dist/` | `packaging/package.sh` (`rpm`, `deb`, `clean` subcommands; also packages both READMEs) |
 | User-level dev install / remove | `./install.sh` / `./install.sh --uninstall` |
 
 ## Layout
@@ -22,6 +22,7 @@ cosmic-oled-guard is a single Rust crate building two COSMIC (Wayland) binaries:
 - `src/main.rs` — daemon in one file: Wayland client (layer-shell, cursor sessions, idle-notify, toplevel-info), `Overlay` (black / refresh), pattern renderer, hotplug re-bind, config watch, CLI.
 - `src/applet.rs` — libcosmic applet: popup with enable/mode/timeout/fade + per-display dropdowns. Only writes cosmic-config.
 - `resources/` — applet + autostart `.desktop` files and icons; `packaging/` — `package.sh` and the rpmbuild spec; `install.sh` — user-level dev install.
+- `README.md` (English) and `README_RU.md` (Russian) both start with a language switcher line under the H1; keep the two in sync and both installed by the packages (`%doc` entries in the spec and the staging lines in `package.sh`).
 
 ## Invariants
 

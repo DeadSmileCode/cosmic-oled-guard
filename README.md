@@ -1,62 +1,66 @@
 # cosmic-oled-guard
 
-Скринсейвер против выгорания OLED для **COSMIC**: если на конкретном мониторе
-нет активности курсора/ввода заданное время, **только на этом мониторе**
-включается полноэкранный слой, курсор на нём скрывается, а любая активность на
-этом экране (движение курсора, клик, ввод в окне, которое на нём находится)
-сразу поднимает его обратно.
+English | [Русский](README_RU.md)
 
-Два режима (переключаются на лету в апплете):
+An OLED burn-in screensaver for **COSMIC**: when a particular monitor has had no
+cursor/input activity for a configured time, a fullscreen overlay is shown **on
+that monitor only**, the pointer cursor is hidden over it, and any activity on
+that screen (pointer motion, a click, typing in a window located on it) brings
+it back immediately.
 
-* **Black screen** — чёрный слой: все пиксели OLED выключаются.
-* **Pixel refresh** — процедурно генерируемая анимация (дрейфующий градиент
-  оттенка, две бегущие полосы яркости и попиксельный шум), которая постоянно
-  «прогоняет» все пиксели экрана через разные цвета и уровни яркости — тот же
-  смысл, что у «восстанавливающих» видео, но без файлов и декодирования.
+Two modes (switchable on the fly in the applet):
 
-Настройки живут в cosmic-config и редактируются из **панельного апплета
-COSMIC** (все настройки в одном поповере). Проверено на Fedora 44,
-`cosmic-comp` / `cosmic-session` 1.11.0, два выхода (`eDP-1` — OLED ноутбука,
+* **Black screen** — a black overlay: every OLED pixel is turned off.
+* **Pixel refresh** — a procedurally generated animation (a drifting hue
+  gradient, two travelling brightness bands and per-pixel noise) that keeps
+  cycling every pixel of the panel through different colours and brightness
+  levels — the same idea as "pixel refresher" videos, but with no files and no
+  decoding.
+
+Settings live in cosmic-config and are edited from a **COSMIC panel applet**
+(all settings in one popover). Tested on Fedora 44, `cosmic-comp` /
+`cosmic-session` 1.11.0, with two outputs (`eDP-1` — the laptop OLED,
 `HDMI-A-1`).
 
-## Установка
+## Installation
 
-### Пакеты RPM / DEB (рекомендуется)
+### RPM / DEB packages (recommended)
 
 ```bash
-packaging/package.sh          # собирает dist/cosmic-oled-guard-0.2.0-1.fc44.x86_64.rpm и dist/cosmic-oled-guard_0.2.0_amd64.deb
+packaging/package.sh          # builds dist/cosmic-oled-guard-0.2.0-1.fc44.x86_64.rpm and dist/cosmic-oled-guard_0.2.0_amd64.deb
 sudo dnf install ./dist/cosmic-oled-guard-0.2.0-1.fc44.x86_64.rpm   # Fedora
 sudo apt install ./dist/cosmic-oled-guard_0.2.0_amd64.deb           # Debian/Ubuntu
-sudo dnf remove cosmic-oled-guard                                   # удаление
+sudo dnf remove cosmic-oled-guard                                   # uninstall
 sudo apt remove cosmic-oled-guard
 ```
 
-Пакет ставит:
+The package installs:
 
 ```
-/usr/bin/cosmic-oled-guard              демон
-/usr/bin/cosmic-oled-guard-applet       панельный апплет
-/etc/xdg/autostart/cosmic-oled-guard.desktop   автозапуск для всех пользователей сеанса COSMIC
-/usr/share/applications/io.github.cosmic_oled_guard.desktop   регистрация апплета
+/usr/bin/cosmic-oled-guard              the daemon
+/usr/bin/cosmic-oled-guard-applet       the panel applet
+/etc/xdg/autostart/cosmic-oled-guard.desktop   autostart for every user of a COSMIC session
+/usr/share/applications/io.github.cosmic_oled_guard.desktop   applet registration
 /usr/share/icons/hicolor/scalable/apps/io.github.cosmic_oled_guard{,-symbolic}.svg
 /usr/share/{doc,licenses}/cosmic-oled-guard/…
 ```
 
-DEB собран на Fedora 44, поэтому требует glibc не ниже той, что реально
-нужна бинарникам (сейчас `libc6 (>= 2.43)` — определяется автоматически по
-символам `GLIBC_*`). На старых Debian/Ubuntu пересоберите пакет на месте:
-`packaging/package.sh deb`.
+The DEB is built on Fedora 44, so it requires glibc no older than what the
+binaries actually need (currently `libc6 (>= 2.43)` — derived automatically
+from the `GLIBC_*` symbols). On older Debian/Ubuntu, rebuild the package in
+place: `packaging/package.sh deb`.
 
-### Автозапуск
+### Autostart
 
-Ничего включать вручную не нужно. На Fedora `cosmic-session` собран без
-встроенного autostart, но `cosmic-session.target` тянет
-`xdg-desktop-autostart.target`, а `systemd-xdg-autostart-generator` превращает
-`/etc/xdg/autostart/cosmic-oled-guard.desktop` (или `~/.config/autostart/…`)
-в юнит `app-cosmic\x2doled\x2dguard@autostart.service`. Демон стартует при
-входе в сеанс для каждого пользователя.
+Nothing has to be enabled by hand. On Fedora, `cosmic-session` is built without
+the built-in autostart feature, but `cosmic-session.target` pulls in
+`xdg-desktop-autostart.target`, and `systemd-xdg-autostart-generator` turns
+`/etc/xdg/autostart/cosmic-oled-guard.desktop` (or `~/.config/autostart/…`)
+into the unit `app-cosmic\x2doled\x2dguard@autostart.service`. The daemon
+starts at login for every user.
 
-После первой установки юнит появится в текущем сеансе после перелогина или:
+After the first install, the unit appears in the current session after a
+re-login, or immediately with:
 
 ```bash
 systemctl --user daemon-reload
@@ -65,110 +69,112 @@ systemctl --user status 'app-cosmic\x2doled\x2dguard@autostart.service'
 journalctl --user -u 'app-cosmic\x2doled\x2dguard@autostart.service' -f
 ```
 
-При удалении пакета/файла автозапуска достаточно `systemctl --user daemon-reload`.
+After removing the package / the autostart file, `systemctl --user daemon-reload`
+is enough.
 
-### Апплет в панели
+### Adding the applet to the panel
 
 1. COSMIC Settings → **Desktop → Panel → Configure panel applets → Add** →
-   **OLED Guard** (апплет регистрируется сам, как только установлен пакет).
-2. Клик по иконке (монитор с полумесяцем) открывает все настройки.
+   **OLED Guard** (the applet registers itself as soon as the package is
+   installed).
+2. Clicking the icon (a monitor with a crescent moon) opens all settings.
 
-Апплет в настройках COSMIC Settings объясняется тем, что у COSMIC нет API
-расширений как в GNOME: штатная точка расширения — панельные апплеты
-(отдельные Wayland-клиенты на Rust/libcosmic).
+The applet is the extension point because COSMIC has no GNOME-style extension
+API: native panel applets are ordinary Rust/libcosmic Wayland clients.
 
-### Разработка: установка для текущего пользователя без root
+### Development: per-user install without root
 
 ```bash
-./install.sh              # сборка + ~/.local/bin, ~/.local/share/{applications,icons}, ~/.config/autostart
-./install.sh --uninstall  # убрать всё, кроме настроек
+./install.sh              # build + ~/.local/bin, ~/.local/share/{applications,icons}, ~/.config/autostart
+./install.sh --uninstall  # remove everything except settings
 ```
 
-## Настройки (апплет)
+## Settings (applet)
 
-| Параметр | Что делает |
+| Setting | What it does |
 |---|---|
-| **Enable screensaver** | общий выключатель |
-| **Idle timeout** | глобальный таймаут простоя: 1, 3, 5, 10, 15, 30 мин, 1 ч (по умолчанию **5 мин**) |
-| **Fade in** | плавное появление: Off, 1, 2, 5 с (по умолчанию **2 с**) |
-| **When a display is idle** | режим: **Black screen** или **Pixel refresh** |
-| **Displays** | для каждого найденного монитора (`eDP-1`, `HDMI-A-1`, …): `Default (…)`, конкретный таймаут или `Disabled` |
+| **Enable screensaver** | master switch |
+| **Idle timeout** | global idle timeout: 1, 3, 5, 10, 15, 30 min, 1 h (default **5 min**) |
+| **Fade in** | overlay fade-in: Off, 1, 2, 5 s (default **2 s**) |
+| **When a display is idle** | mode: **Black screen** or **Pixel refresh** |
+| **Displays** | per detected monitor (`eDP-1`, `HDMI-A-1`, …): `Default (…)`, a fixed timeout or `Disabled` |
 
-Всё применяется сразу, без перезапуска демона. Настройки хранятся в
-cosmic-config: `~/.config/cosmic/io.github.cosmic_oled_guard/v1/<поле>` (RON,
-по файлу на поле): `enabled`, `mode` (`Black` / `Refresh`), `timeout_secs`,
-`fade_secs`, `outputs` (`{"eDP-1": (enabled: None, timeout_secs: Some(120))}`).
-Файл конфигурации создавать не нужно — отсутствующие поля берут значения по
-умолчанию (enabled, black, 5 мин, fade 2 с).
+Everything applies immediately, without restarting the daemon. Settings are
+stored in cosmic-config: `~/.config/cosmic/io.github.cosmic_oled_guard/v1/<field>`
+(RON, one file per field): `enabled`, `mode` (`Black` / `Refresh`),
+`timeout_secs`, `fade_secs`, `outputs`
+(`{"eDP-1": (enabled: None, timeout_secs: Some(120))}`). No config file has to
+be created — missing fields fall back to their defaults (enabled, black, 5 min,
+fade 2 s).
 
-Демон следит за каталогом cosmic-config и применяет изменения на лету; при
-изменении настроек текущие оверлеи снимаются и отсчёт таймаутов начинается
-заново. Список найденных мониторов демон публикует в
-`$XDG_RUNTIME_DIR/cosmic-oled-guard/outputs.json` (обновляется каждые 10 с;
-апплет считает его живым, если файл моложе 45 с, иначе показывает подсказку,
-что демон не запущен).
+The daemon watches the cosmic-config directory and applies changes live; when
+settings change, current overlays are dismissed and timeouts restart from
+zero. The daemon publishes the detected monitors to
+`$XDG_RUNTIME_DIR/cosmic-oled-guard/outputs.json` (rewritten every 10 s; the
+applet treats it as live while the file is younger than 45 s, otherwise it
+shows a hint that the daemon is not running).
 
-### Флаги командной строки (для отладки, перекрывают настройки)
+### Command line flags (debugging; override settings)
 
 ```
---timeout <DUR>   переопределить таймаут для всех выходов (300, 90s, 5m, 1h30m, 0 — выкл.)
+--timeout <DUR>   override the timeout for all outputs (300, 90s, 5m, 1h30m, 0 — off)
 --mode <MODE>     black | refresh
---fade <DUR>      длительность появления (0 — мгновенно)
---dry-run         только писать в лог, оверлеи не создавать
--v                debug-логи
--h / -V           справка / версия
+--fade <DUR>      fade-in duration (0 — instant)
+--dry-run         only log what would happen, never map overlays
+-v                debug logging
+-h / -V           help / version
 ```
 
-## Как это работает
+## How it works
 
-| Что | Протокол |
+| What | Protocol |
 |---|---|
-| Полноэкранный слой поверх панели, без захвата клавиатуры | `zwlr_layer_shell_v1` (layer `overlay`, `exclusive_zone = -1`, `keyboard_interactivity = none`) + `wp_viewporter` |
-| Black screen | `wp_single_pixel_buffer_manager_v1`: 1×1 чёрный буфер, растянутый на выход; альфа-фаза через `wl_surface.frame` |
-| Pixel refresh | `wl_shm` (memfd, `XRGB8888`): два буфера 180p по аспекту выхода, кадр каждые ~33 мс (30 fps), `wl_buffer.release` для переиспользования буферов; таймер анимации останавливает себя, когда оверлеев нет |
-| На каком выходе курсор и двигается ли он | `ext-image-copy-capture`: cursor session на каждый `wl_output` (`enter` / `leave` / `position`); кадры не запрашиваются |
-| Глобальная активность ввода (включая клавиатуру) | `ext-idle-notify-v1` v2: `get_input_idle_notification(0)` — игнорирует idle-inhibitors, что для защиты OLED и нужно |
-| Какой выход в фокусе клавиатуры | `zcosmic_toplevel_info_v1` (v1): `state.activated` у toplevel → его `output_enter` / `output_leave` |
-| Клик по оверлею | `wl_pointer.button` на нашем layer-surface + `wl_pointer.enter` (скрываем курсор через `set_cursor(None)`) |
+| Fullscreen layer above the panel without taking keyboard focus | `zwlr_layer_shell_v1` (layer `overlay`, `exclusive_zone = -1`, `keyboard_interactivity = none`) + `wp_viewporter` |
+| Black screen | `wp_single_pixel_buffer_manager_v1`: a 1×1 black buffer stretched over the output; alpha fade via `wl_surface.frame` |
+| Pixel refresh | `wl_shm` (memfd, `XRGB8888`): two 180p buffers matching the output aspect, one frame every ~33 ms (30 fps), `wl_buffer.release` for buffer reuse; the animation timer stops itself when no overlays remain |
+| Which output has the cursor and whether it moves | `ext-image-copy-capture`: a cursor session per `wl_output` (`enter` / `leave` / `position`); no frames are requested |
+| Global input activity (including the keyboard) | `ext-idle-notify-v1` v2: `get_input_idle_notification(0)` — ignores idle inhibitors, which is exactly what OLED protection wants |
+| Which output has keyboard focus | `zcosmic_toplevel_info_v1` (v1): a toplevel's `state.activated` → its `output_enter` / `output_leave` |
+| Click on the overlay | `wl_pointer.button` on our layer surface + `wl_pointer.enter` (cursor hidden via `set_cursor(None)`) |
 
-Атрибуция активности:
+Activity attribution:
 
-* события `position` / `enter` курсорной сессии → активность на этом выходе;
-* `ext-idle-notify` `resumed` без недавнего движения курсора → это клавиатура
-  или клик → активность на фокусном(ых) выходе(ах), а если фокуса нет — на
-  выходе с курсором;
-* выход, у которого `last_activity` старше его таймаута, получает оверлей;
-  любая активность на нём оверлей уничтожает.
+* cursor session `position` / `enter` events → activity on that output;
+* `ext-idle-notify` `resumed` without recent cursor motion → this is keyboard
+  or a click → activity on the focused output(s), or, with no focus, on the
+  output under the cursor;
+* an output whose `last_activity` is older than its timeout gets an overlay;
+  any activity on it destroys the overlay.
 
 ### Hotplug
 
-У `cosmic-comp` особенность: `output_enter` посылается только для тех
-`wl_output`, которые клиент уже забиндил к моменту привязки
-`zcosmic_toplevel_info_v1`, и только при первом объявлении toplevel (или смене
-его выходов). Раньше из-за этого после подключения монитора клавиатурная
-атрибуция для нового выхода ломалась до перезапуска демона. Теперь демон при
-каждом появлении `wl_output` делает `stop()` на старом объекте
-`zcosmic_toplevel_info_v1` и заново биндит v1 (композитор при этом заново
-присылает все toplevel’ы с `output_enter` уже для нового `wl_output`).
-Активность курсора на новом выходе работает сразу, список мониторов в апплете
-обновляется на лету.
+`cosmic-comp` has a quirk: `output_enter` is only sent for `wl_output`s the
+client had already bound when it bound `zcosmic_toplevel_info_v1`, and only
+when a toplevel is first announced (or its outputs change). Previously this
+broke keyboard attribution on a newly plugged monitor until the daemon was
+restarted. Now, on every new `wl_output`, the daemon calls `stop()` on the old
+`zcosmic_toplevel_info_v1` object and binds v1 anew (the compositor then
+re-announces all toplevels with `output_enter` for the new `wl_output`).
+Cursor activity on the new output works immediately, and the applet's monitor
+list updates live.
 
-### Деградация на других композиторах
+### Degradation on other compositors
 
-* нет `ext-image-copy-capture` → не знаем, где курсор: любая глобальная
-  активность продлевает все экраны;
-* нет `zcosmic_toplevel_info_v1` → ввод атрибутируется выходу с курсором;
-* нет `ext-idle-notify` → клавиатура не отслеживается.
+* no `ext-image-copy-capture` → we cannot tell where the cursor is: any global
+  activity extends all screens;
+* no `zcosmic_toplevel_info_v1` → input is attributed to the output with the
+  cursor;
+* no `ext-idle-notify` → the keyboard is not tracked.
 
-## Сборка и тесты
+## Building and testing
 
-Нужен Rust ≥ 1.93 (edition 2024), Wayland-сессия COSMIC.
+Requires Rust ≥ 1.93 (edition 2024) and a COSMIC Wayland session.
 
 ```bash
-# только демон, без libcosmic (быстро):
+# daemon only, without libcosmic (fast):
 cargo build --no-default-features --bin cosmic-oled-guard
 
-# всё (демон + апплет; libcosmic тянется из git с submodule iced — первая сборка долгая):
+# everything (daemon + applet; libcosmic comes from git with the iced submodule — the first build is slow):
 cargo build --release
 
 cargo test --no-default-features
@@ -177,42 +183,43 @@ cargo clippy --bin cosmic-oled-guard-applet
 cargo fmt
 ```
 
-Живая проверка:
+Live checks:
 
 ```bash
-# посмотреть, что происходит, ничего не затемняя:
+# see what would happen without blanking anything:
 ./target/release/cosmic-oled-guard --dry-run --timeout 5s -v
 
-# реальный оверлей через 3 с простоя, режим pixel refresh, без fade:
+# a real overlay after 3 s of inactivity, pixel-refresh mode, no fade:
 ./target/release/cosmic-oled-guard --timeout 3s --mode refresh --fade 0s -v
-# (любое движение курсора/клавиша снимает оверлей; Ctrl+C — выход)
+# (any pointer motion/key press dismisses the overlay; Ctrl+C quits)
 ```
 
-## Ограничения и заметки
+## Limitations and notes
 
-* **Не замена блокировки экрана** — только «погасить неиспользуемый экран».
-  `cosmic-idle` продолжает работать независимо (DPMS-off через своё время).
-* **Idle-inhibitors игнорируются** (специально): видео без ввода на экране без
-  курсора/фокуса тоже уйдёт под оверлей. Для OLED это желаемое поведение.
-* **Pixel refresh** — 30 fps, буфер 180 строк по аспекту выхода (растягивается
-  viewporter’ом): около 3 % одного ядра на два экрана; таймер анимации
-  работает только пока есть активный оверлей.
-* **Flatpak-песочница** не подойдёт: `zwlr_layer_shell_v1`,
-  `ext-image-copy-capture` и `zcosmic_toplevel_info_v1` отфильтрованы для
-  sandbox-клиентов. Ставить нативно (пакетом или `install.sh`).
-* **DEB** собран на Fedora 44 (glibc 2.43); на Debian/Ubuntu пересоберите
-  `packaging/package.sh deb` в целевом окружении.
-* Настройки из старой версии 0.1 (`~/.config/cosmic-oled-guard/config.toml`)
-  не мигрируются — прочитайте значения и выставьте их в апплете.
+* **Not a replacement for screen locking** — it only "blanks an unused screen".
+  `cosmic-idle` keeps working independently (DPMS off after its own timeout).
+* **Idle inhibitors are ignored** (on purpose): a video with no input on a
+  screen without cursor/focus will also go under the overlay. For OLED that is
+  the desired behaviour.
+* **Pixel refresh** — 30 fps, a 180-line buffer matching the output aspect
+  (stretched by the viewporter): about 3 % of one core for two screens; the
+  animation timer only runs while an overlay is active.
+* **Flatpak sandbox** will not work: `zwlr_layer_shell_v1`,
+  `ext-image-copy-capture` and `zcosmic_toplevel_info_v1` are filtered for
+  sandboxed clients. Install natively (package or `install.sh`).
+* **DEB** is built on Fedora 44 (glibc 2.43); on Debian/Ubuntu rebuild it with
+  `packaging/package.sh deb` in the target environment.
+* Settings from the old 0.1 version (`~/.config/cosmic-oled-guard/config.toml`)
+  are not migrated — read the values and set them in the applet.
 
-## Структура
+## Layout
 
 ```
-src/lib.rs, src/config.rs   общее: GuardConfig (cosmic-config), ScreenMode, парсеры, outputs.json
-src/main.rs                 демон: Wayland-клиент, оверлеи, pixel-refresh, hotplug, наблюдение за конфигом
-src/applet.rs               панельный апплет libcosmic: все настройки в поповере
-resources/                  desktop-файлы (апплет, автозапуск) и SVG-иконки
-packaging/package.sh        сборка release + RPM + DEB в dist/
-packaging/cosmic-oled-guard.spec   spec для rpmbuild (пакует готовый staging)
-install.sh                  сборка и установка/удаление для текущего пользователя
+src/lib.rs, src/config.rs   shared: GuardConfig (cosmic-config), ScreenMode, parsers, outputs.json
+src/main.rs                 daemon: Wayland client, overlays, pixel refresh, hotplug, config watch
+src/applet.rs               libcosmic panel applet: all settings in one popover
+resources/                  desktop entries (applet, autostart) and SVG icons
+packaging/package.sh        builds release + RPM + DEB into dist/
+packaging/cosmic-oled-guard.spec   rpmbuild spec (packages the prepared staging tree)
+install.sh                  build and install/uninstall for the current user
 ```

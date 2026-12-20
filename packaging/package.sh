@@ -58,6 +58,7 @@ install -Dm644 resources/icons/io.github.cosmic_oled_guard.svg \
 install -Dm644 resources/icons/io.github.cosmic_oled_guard-symbolic.svg \
     "$STAGE/usr/share/icons/hicolor/scalable/apps/io.github.cosmic_oled_guard-symbolic.svg"
 install -Dm644 README.md "$STAGE/usr/share/doc/cosmic-oled-guard/README.md"
+install -Dm644 README_RU.md "$STAGE/usr/share/doc/cosmic-oled-guard/README_RU.md"
 install -Dm644 LICENSE "$STAGE/usr/share/licenses/cosmic-oled-guard/LICENSE"
 
 mkdir -p "$DIST"

@@ -52,6 +52,7 @@ fi
 %files
 %license %{_datadir}/licenses/cosmic-oled-guard/LICENSE
 %doc %{_datadir}/doc/cosmic-oled-guard/README.md
+%doc %{_datadir}/doc/cosmic-oled-guard/README_RU.md
 %{_bindir}/cosmic-oled-guard
 %{_bindir}/cosmic-oled-guard-applet
 %config(noreplace) %{_sysconfdir}/xdg/autostart/cosmic-oled-guard.desktop
