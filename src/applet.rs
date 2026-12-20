@@ -184,6 +184,12 @@ impl cosmic::Application for AppModel {
                     "Animated colour pattern that keeps cycling every pixel.",
                     ScreenMode::Refresh,
                     self.config.mode,
+                ))
+                .add(mode_radio(
+                    "Calm gradient",
+                    "Slow, soft colour drift without noise or flicker — easy on the eyes.",
+                    ScreenMode::Calm,
+                    self.config.mode,
                 )),
         );
 

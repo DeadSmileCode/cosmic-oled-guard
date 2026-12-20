@@ -80,13 +80,13 @@ const INPUT_ATTRIBUTION_DELAY: Duration = Duration::from_millis(100);
 const POINTER_MOTION_WINDOW: Duration = Duration::from_millis(150);
 /// How often the outputs file is re-published so the applet knows the daemon is alive.
 const PUBLISH_INTERVAL: Duration = Duration::from_secs(10);
-/// Animation frame interval of the pixel-refresh mode (~30 fps).
-const REFRESH_INTERVAL: Duration = Duration::from_millis(33);
-/// Height in lines of the generated pixel-refresh pattern; the width follows the
-/// output's aspect ratio. The buffer is stretched to the output by the viewporter.
-const REFRESH_LINES: u32 = 180;
-const REFRESH_MIN_WIDTH: u32 = 64;
-const REFRESH_MAX_WIDTH: u32 = 640;
+/// Frame interval of the animated screensaver modes (~30 fps).
+const ANIMATION_INTERVAL: Duration = Duration::from_millis(33);
+/// Height in lines of the generated patterns; the width follows the output's
+/// aspect ratio. The buffer is stretched to the output by the viewporter.
+const PATTERN_LINES: u32 = 180;
+const PATTERN_MIN_WIDTH: u32 = 64;
+const PATTERN_MAX_WIDTH: u32 = 640;
 
 /// `zcosmic_toplevel_handle_v1::state` value for `activated`.
 const TOPLEVEL_STATE_ACTIVATED: u32 = 2;
@@ -102,7 +102,7 @@ panel applet. The flags below override them for testing.
 
 OPTIONS:
         --timeout <DUR>     Override the idle timeout for all outputs (e.g. 300, 90s, 5m, 0)
-        --mode <MODE>       Override the screensaver mode: black or refresh
+        --mode <MODE>       Override the screensaver mode: black, refresh or calm
         --fade <DUR>        Override the fade-in duration (e.g. 2s, 0 to disable)
         --dry-run           Only log what would happen; never map overlays
     -v, --verbose           Verbose logging (debug level)
@@ -138,11 +138,10 @@ fn parse_args() -> Result<Cli, String> {
                 cli.timeout = Some(config::parse_duration(&value)?);
             }
             "--mode" => {
-                let value = args.next().ok_or("--mode needs black or refresh")?;
-                cli.mode = Some(
-                    ScreenMode::parse(&value)
-                        .ok_or_else(|| format!("unknown mode {value:?} (use black or refresh)"))?,
-                );
+                let value = args.next().ok_or("--mode needs black, refresh or calm")?;
+                cli.mode = Some(ScreenMode::parse(&value).ok_or_else(|| {
+                    format!("unknown mode {value:?} (use black, refresh or calm)")
+                })?);
             }
             "--fade" => {
                 let value = args.next().ok_or("--fade needs a duration")?;
@@ -159,13 +158,22 @@ fn parse_args() -> Result<Cli, String> {
 struct OutputKey(u64);
 
 // ---------------------------------------------------------------------------
-// Pixel-refresh pattern
+// Procedural patterns (pixel refresh / calm gradient)
 // ---------------------------------------------------------------------------
 
-/// Number of entries in the hue lookup table.
+/// Number of entries in the hue lookup table of the pixel-refresh pattern.
 const HUE_STEPS: usize = 256;
-/// Saturation of the animated pixel-refresh pattern.
+/// Saturation of the pixel-refresh pattern.
 const REFRESH_SATURATION: f64 = 0.85;
+/// Hue drift speed of the calm pattern, in hue cycles per second (~2 min per cycle).
+const CALM_HUE_SPEED: f64 = 0.009;
+/// Brightness range of the calm pattern before the fade-in multiplier: never
+/// fully black and never bright, so it is easy on the eyes.
+const CALM_MIN_LEVEL: f64 = 0.12;
+const CALM_MAX_LEVEL: f64 = 0.52;
+/// Saturation range of the calm pattern (pastel colours).
+const CALM_MIN_SAT: f64 = 0.40;
+const CALM_MAX_SAT: f64 = 0.60;
 
 fn smoothstep(progress: f64) -> f64 {
     let t = progress.clamp(0.0, 1.0);
@@ -191,12 +199,12 @@ fn hsv_to_rgb(h: f64, s: f64, v: f64) -> [f64; 3] {
 }
 
 /// Resolution of the generated pattern for an output of `width` x `height` pixels.
-fn refresh_dimensions(width: u32, height: u32) -> (u32, u32) {
+fn pattern_dimensions(width: u32, height: u32) -> (u32, u32) {
     let aspect = width.max(1) as f64 / height.max(1) as f64;
-    let pattern_width = (aspect * REFRESH_LINES as f64).round() as u32;
+    let pattern_width = (aspect * PATTERN_LINES as f64).round() as u32;
     (
-        pattern_width.clamp(REFRESH_MIN_WIDTH, REFRESH_MAX_WIDTH),
-        REFRESH_LINES,
+        pattern_width.clamp(PATTERN_MIN_WIDTH, PATTERN_MAX_WIDTH),
+        PATTERN_LINES,
     )
 }
 
@@ -282,15 +290,91 @@ fn render_refresh_frame(
     }
 }
 
-/// Identifies which refresh buffer was released by the compositor.
+/// Render one frame of the calm gradient into `pixels` (XRGB8888 words in
+/// native byte order).
+///
+/// Two large, soft colour clouds drift very slowly (periods of a minute or
+/// more) over a slowly rotating pastel hue field. There is no per-pixel noise,
+/// no sharp edges and no rapid flicker: brightness stays in the 12-52 % range
+/// and changes by well under 0.1 % per frame, so it is easy on the eyes while
+/// every pixel still keeps changing colour and brightness.
+fn render_calm_frame(pixels: &mut [u8], width: u32, height: u32, time: f64, brightness: f64) {
+    let w = width.max(1) as usize;
+    let h = height.max(1) as usize;
+    debug_assert!(pixels.len() >= w * h * 4);
+    let brightness = brightness.clamp(0.0, 1.0);
+    let tau = std::f64::consts::TAU;
+    let inv_w = 1.0 / w as f64;
+    let inv_h = 1.0 / h as f64;
+
+    // Per column: the u-dependent phase of both waves. `sin(A + B)` is expanded
+    // so the inner trig calls happen once per column and per row, not per pixel.
+    // Each entry stores (u, sin A1, cos A1, sin A2, cos A2).
+    let mut columns = vec![(0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64); w];
+    for (x, column) in columns.iter_mut().enumerate() {
+        let u = x as f64 * inv_w;
+        let a1 = tau * (0.75 * u - 0.011 * time);
+        let a2 = tau * (0.31 * u - 0.0035 * time);
+        *column = (u, a1.sin(), a1.cos(), a2.sin(), a2.cos());
+    }
+
+    for y in 0..h {
+        let v = y as f64 * inv_h;
+        // Row phases: the slow drift of the two overlapping colour clouds.
+        let b1 = tau * (0.42 * v + 0.0045 * time);
+        let b2 = tau * (0.58 * v + 0.008 * time);
+        let (sin_b1, cos_b1, sin_b2, cos_b2) = (b1.sin(), b1.cos(), b2.sin(), b2.cos());
+        let hue_row = time * CALM_HUE_SPEED + v * 0.08;
+        let row_offset = y * w * 4;
+        for (x, &(u, sin_a1, cos_a1, sin_a2, cos_a2)) in columns.iter().enumerate() {
+            let wave1 = 0.5 + 0.5 * (sin_a1 * cos_b1 + cos_a1 * sin_b1);
+            let wave2 = 0.5 + 0.5 * (sin_a2 * cos_b2 + cos_a2 * sin_b2);
+            let glow = 0.58 * wave1 + 0.42 * wave2;
+
+            let hue = (hue_row + u * 0.13).rem_euclid(1.0);
+            let sat = CALM_MIN_SAT + (CALM_MAX_SAT - CALM_MIN_SAT) * (1.0 - glow);
+            let level = brightness * (CALM_MIN_LEVEL + (CALM_MAX_LEVEL - CALM_MIN_LEVEL) * glow);
+            let [r, g, b] = hsv_to_rgb(hue, sat, level);
+            // XRGB8888: alpha is ignored, set to 0xFF anyway.
+            let word = 0xFF00_0000
+                | ((r * 255.0) as u32) << 16
+                | ((g * 255.0) as u32) << 8
+                | (b * 255.0) as u32;
+            let offset = row_offset + x * 4;
+            pixels[offset..offset + 4].copy_from_slice(&word.to_ne_bytes());
+        }
+    }
+}
+
+/// Identifies which pattern buffer was released by the compositor.
 #[derive(Debug, Clone, Copy)]
 struct BufferToken {
     key: OutputKey,
     slot: u8,
 }
 
-/// State of the animated pixel-refresh overlay of one output.
-struct RefreshState {
+/// Which animated pattern an animated overlay plays.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Animation {
+    /// Fast-changing pixel refresh with per-pixel noise (`ScreenMode::Refresh`).
+    Refresh,
+    /// Slow, soft colour drift (`ScreenMode::Calm`).
+    Calm,
+}
+
+impl Animation {
+    /// Animation for a screensaver mode; `None` for the black screen.
+    fn for_mode(mode: ScreenMode) -> Option<Self> {
+        match mode {
+            ScreenMode::Black => None,
+            ScreenMode::Refresh => Some(Self::Refresh),
+            ScreenMode::Calm => Some(Self::Calm),
+        }
+    }
+}
+
+/// State of an animated overlay (pixel refresh or calm gradient) of one output.
+struct PatternState {
     /// memfd backing the shm pool; also used to write new frames.
     file: File,
     pool: wl_shm_pool::WlShmPool,
@@ -305,9 +389,10 @@ struct RefreshState {
     started: Instant,
     fade: Duration,
     frame: u64,
+    animation: Animation,
 }
 
-impl RefreshState {
+impl PatternState {
     fn new(
         key: OutputKey,
         shm: &wl_shm::WlShm,
@@ -315,12 +400,13 @@ impl RefreshState {
         output_width: u32,
         output_height: u32,
         fade: Duration,
+        animation: Animation,
     ) -> Result<Self, String> {
-        let (width, height) = refresh_dimensions(output_width, output_height);
+        let (width, height) = pattern_dimensions(output_width, output_height);
         let stride = width * 4;
         let frame_len = stride * height;
         let pool_len = frame_len * 2;
-        let file = memfd_create("cosmic-oled-guard-refresh", MemfdFlags::CLOEXEC)
+        let file = memfd_create("cosmic-oled-guard-pattern", MemfdFlags::CLOEXEC)
             .map(File::from)
             .map_err(|err| format!("memfd_create: {err}"))?;
         file.set_len(pool_len as u64)
@@ -353,6 +439,7 @@ impl RefreshState {
             started: Instant::now(),
             fade,
             frame: 0,
+            animation,
         })
     }
 
@@ -368,21 +455,30 @@ impl RefreshState {
         } else {
             smoothstep(elapsed / self.fade.as_secs_f64())
         };
-        render_refresh_frame(
-            &mut self.pixels,
-            self.width,
-            self.height,
-            elapsed,
-            brightness,
-            self.frame,
-        );
+        match self.animation {
+            Animation::Refresh => render_refresh_frame(
+                &mut self.pixels,
+                self.width,
+                self.height,
+                elapsed,
+                brightness,
+                self.frame,
+            ),
+            Animation::Calm => render_calm_frame(
+                &mut self.pixels,
+                self.width,
+                self.height,
+                elapsed,
+                brightness,
+            ),
+        }
         self.frame += 1;
         let frame_len = self.pixels.len() as u64;
         if let Err(err) = self
             .file
             .write_all_at(&self.pixels, next as u64 * frame_len)
         {
-            log::warn!("pixel refresh: cannot write shm buffer: {err}");
+            log::warn!("pattern: cannot write shm buffer: {err}");
             return;
         }
         surface.attach(Some(&self.buffers[next]), 0, 0);
@@ -400,7 +496,7 @@ impl RefreshState {
     }
 }
 
-impl Drop for RefreshState {
+impl Drop for PatternState {
     fn drop(&mut self) {
         for buffer in &self.buffers {
             buffer.destroy();
@@ -437,8 +533,8 @@ struct Overlay {
     fade: Duration,
     fade_start: Instant,
     fade_done: bool,
-    /// Set in `ScreenMode::Refresh` once the output size is known.
-    refresh: Option<RefreshState>,
+    /// Set for the animated modes (`Refresh`, `Calm`) once the output size is known.
+    pattern: Option<PatternState>,
 }
 
 impl Overlay {
@@ -479,7 +575,7 @@ impl Overlay {
             fade,
             fade_start: Instant::now(),
             fade_done: false,
-            refresh: None,
+            pattern: None,
         }
     }
 
@@ -501,18 +597,22 @@ impl Overlay {
             self.fade_start = Instant::now();
             self.fade_done = false;
         }
-        match self.mode {
-            ScreenMode::Black => self.advance_black(res),
-            ScreenMode::Refresh => {
+        match Animation::for_mode(self.mode) {
+            None => self.advance_black(res),
+            Some(animation) => {
                 // (Re)create the buffers for the current output size.
-                self.refresh = None;
-                match RefreshState::new(self.key, &res.shm, &res.qh, width, height, self.fade) {
-                    Ok(mut refresh) => {
-                        refresh.tick(&self.surface, Instant::now());
-                        self.refresh = Some(refresh);
+                self.pattern = None;
+                match PatternState::new(
+                    self.key, &res.shm, &res.qh, width, height, self.fade, animation,
+                ) {
+                    Ok(mut pattern) => {
+                        pattern.tick(&self.surface, Instant::now());
+                        self.pattern = Some(pattern);
                     }
                     Err(err) => {
-                        log::warn!("pixel refresh unavailable ({err}); showing black instead");
+                        log::warn!(
+                            "animated screensaver unavailable ({err}); showing black instead"
+                        );
                         self.mode = ScreenMode::Black;
                         self.advance_black(res);
                     }
@@ -553,7 +653,7 @@ impl Drop for Overlay {
         self.viewport.destroy();
         self.layer_surface.destroy();
         self.surface.destroy();
-        // `self.refresh` is dropped afterwards, destroying its buffers and pool.
+        // `self.pattern` is dropped afterwards, destroying its buffers and pool.
     }
 }
 
@@ -612,8 +712,8 @@ struct State {
     /// Outputs of currently activated toplevels (keyboard focus).
     focused_outputs: HashSet<OutputKey>,
     input_attribution_token: Option<RegistrationToken>,
-    /// Token of the running refresh animation timer, if any.
-    refresh_timer: Option<RegistrationToken>,
+    /// Token of the running pattern animation timer, if any.
+    pattern_timer: Option<RegistrationToken>,
     last_publish: Instant,
     next_output_id: u64,
     loop_handle: LoopHandle<'static, State>,
@@ -909,47 +1009,47 @@ impl State {
         log::info!("screensaver on: {name} ({mode})");
     }
 
-    fn has_refresh_overlay(&self) -> bool {
+    fn has_pattern_overlay(&self) -> bool {
         self.outputs
             .values()
-            .any(|output| output.overlay.as_ref().is_some_and(|o| o.refresh.is_some()))
+            .any(|output| output.overlay.as_ref().is_some_and(|o| o.pattern.is_some()))
     }
 
     /// Start the animation timer if it is not running yet. The timer re-schedules
-    /// itself only while at least one refresh overlay exists, then drops itself so
+    /// itself only while at least one animated overlay exists, then drops itself so
     /// the process goes fully idle again.
     fn ensure_animation_timer(&mut self) {
-        if self.refresh_timer.is_some() {
+        if self.pattern_timer.is_some() {
             return;
         }
-        let timer = Timer::from_duration(REFRESH_INTERVAL);
+        let timer = Timer::from_duration(ANIMATION_INTERVAL);
         match self
             .loop_handle
             .insert_source(timer, |_, _, state: &mut State| {
-                state.animate_refresh();
-                if state.has_refresh_overlay() {
-                    TimeoutAction::ToDuration(REFRESH_INTERVAL)
+                state.animate_patterns();
+                if state.has_pattern_overlay() {
+                    TimeoutAction::ToDuration(ANIMATION_INTERVAL)
                 } else {
-                    state.refresh_timer = None;
+                    state.pattern_timer = None;
                     TimeoutAction::Drop
                 }
             }) {
-            Ok(token) => self.refresh_timer = Some(token),
-            Err(err) => log::warn!("refresh animation timer: {err}"),
+            Ok(token) => self.pattern_timer = Some(token),
+            Err(err) => log::warn!("pattern animation timer: {err}"),
         }
     }
 
-    fn animate_refresh(&mut self) {
+    fn animate_patterns(&mut self) {
         let now = Instant::now();
         let State { outputs, .. } = self;
         for output in outputs.values_mut() {
             if let Some(Overlay {
                 surface,
-                refresh: Some(refresh),
+                pattern: Some(pattern),
                 ..
             }) = output.overlay.as_mut()
             {
-                refresh.tick(surface, now);
+                pattern.tick(surface, now);
             }
         }
     }
@@ -1132,7 +1232,7 @@ impl Dispatch<ZwlrLayerSurfaceV1, OutputKey> for State {
                             // Ack via the stored proxy (the event gives us only the serial).
                             overlay.layer_surface.ack_configure(serial);
                             overlay.configure(res, width, height);
-                            overlay.refresh.is_some()
+                            overlay.pattern.is_some()
                         }
                         None => false,
                     }
@@ -1185,13 +1285,13 @@ impl Dispatch<wl_buffer::WlBuffer, BufferToken> for State {
         _qh: &QueueHandle<Self>,
     ) {
         if let wl_buffer::Event::Release = event
-            && let Some(refresh) = state
+            && let Some(pattern) = state
                 .outputs
                 .get_mut(&data.key)
                 .and_then(|output| output.overlay.as_mut())
-                .and_then(|overlay| overlay.refresh.as_mut())
+                .and_then(|overlay| overlay.pattern.as_mut())
         {
-            refresh.release(data.slot);
+            pattern.release(data.slot);
         }
     }
 }
@@ -1716,7 +1816,7 @@ fn run(cli: Cli) -> Result<(), String> {
         last_pointer_motion: None,
         focused_outputs: HashSet::new(),
         input_attribution_token: None,
-        refresh_timer: None,
+        pattern_timer: None,
         last_publish: Instant::now(),
         next_output_id: 0,
         loop_handle: event_loop.handle(),
@@ -1874,6 +1974,63 @@ mod tests {
     }
 
     #[test]
+    fn calm_pattern_is_soft_and_keeps_changing() {
+        let (width, height) = (64u32, 36u32);
+        let len = (width * height * 4) as usize;
+        let per_frame = 1.0 / 30.0;
+        let mut first = vec![0u8; len];
+        let mut second = vec![0u8; len];
+        render_calm_frame(&mut first, width, height, 0.0, 1.0);
+        render_calm_frame(&mut second, width, height, per_frame, 1.0);
+        assert_ne!(first, second);
+
+        let (first_px, _) = first.as_chunks::<4>();
+        let (second_px, _) = second.as_chunks::<4>();
+        // Opaque, never fully black and never brighter than the calm ceiling.
+        assert!(first_px.iter().all(|px| px[3] == 0xFF));
+        assert!(first_px.iter().all(|px| px[..3].iter().any(|&c| c > 0)));
+        let ceiling = (CALM_MAX_LEVEL * 255.0) as u8 + 1;
+        assert!(
+            first_px
+                .iter()
+                .all(|px| px[..3].iter().all(|&c| c <= ceiling))
+        );
+
+        // Soft: no channel changes by more than a couple of 8-bit steps per frame.
+        let max_step = first_px
+            .iter()
+            .zip(second_px)
+            .flat_map(|(a, b)| (0..3).map(move |i| a[i].abs_diff(b[i])))
+            .max()
+            .unwrap_or(0);
+        assert!(max_step <= 2, "calm frame step {max_step} is too harsh");
+
+        // Over 30 seconds the picture changes noticeably (every pixel is refreshed).
+        let mut later = vec![0u8; len];
+        render_calm_frame(&mut later, width, height, 30.0, 1.0);
+        let (later_px, _) = later.as_chunks::<4>();
+        let total_diff: u32 = first_px
+            .iter()
+            .zip(later_px)
+            .map(|(a, b)| {
+                a[..3]
+                    .iter()
+                    .zip(&b[..3])
+                    .map(|(x, y)| x.abs_diff(*y) as u32)
+                    .sum::<u32>()
+            })
+            .sum();
+        let mean_diff = total_diff / first_px.len() as u32;
+        assert!(mean_diff > 10, "calm pattern barely moves: {mean_diff}");
+
+        // Zero brightness (start of the fade-in) is completely black.
+        let mut black = vec![0xFFu8; len];
+        render_calm_frame(&mut black, width, height, 0.0, 0.0);
+        let (black_px, _) = black.as_chunks::<4>();
+        assert!(black_px.iter().all(|px| px[..3] == [0, 0, 0]));
+    }
+
+    #[test]
     fn hsv_primaries() {
         assert_eq!(hsv_to_rgb(0.0, 1.0, 1.0), [1.0, 0.0, 0.0]);
         assert_eq!(hsv_to_rgb(1.0 / 3.0, 1.0, 1.0), [0.0, 1.0, 0.0]);
@@ -1882,10 +2039,10 @@ mod tests {
     }
 
     #[test]
-    fn refresh_dimensions_follow_aspect() {
-        assert_eq!(refresh_dimensions(2560, 1600), (288, 180));
-        assert_eq!(refresh_dimensions(1920, 1080), (320, 180));
-        assert_eq!(refresh_dimensions(100, 1000), (REFRESH_MIN_WIDTH, 180));
+    fn pattern_dimensions_follow_aspect() {
+        assert_eq!(pattern_dimensions(2560, 1600), (288, 180));
+        assert_eq!(pattern_dimensions(1920, 1080), (320, 180));
+        assert_eq!(pattern_dimensions(100, 1000), (PATTERN_MIN_WIDTH, 180));
     }
 
     #[test]

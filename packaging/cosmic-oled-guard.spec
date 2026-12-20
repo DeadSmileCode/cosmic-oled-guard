@@ -1,15 +1,20 @@
 # Binary RPM for cosmic-oled-guard, built by ./package.sh:
 #
 #   rpmbuild -bb packaging/cosmic-oled-guard.spec \
-#       --define "version 0.2.1" \
+#       --define "version 0.3.0" \
+#       --define "release 0.1.beta.1" \
 #       --define "pkgroot $PWD/target/pkgroot" \
 #       --define "_topdir $PWD/target/rpmbuild"
+#
+# package.sh derives `version`/`release` from Cargo.toml: a Cargo prerelease
+# `0.3.0-beta.1` becomes Version 0.3.0 + Release 0.1.beta.1 (RPM versions may
+# not contain '-').
 #
 # Cargo builds the binaries; this spec only packages the staged file tree.
 
 Name:           cosmic-oled-guard
 Version:        %{version}
-Release:        1%{?dist}
+Release:        %{release}%{?dist}
 Summary:        Per-display OLED burn-in screensaver for the COSMIC desktop
 
 License:        MIT
@@ -18,9 +23,10 @@ License:        MIT
 
 %description
 cosmic-oled-guard turns off an idle display on COSMIC by mapping a fullscreen
-overlay on that output only: a black surface (all OLED pixels off) or an
-animated procedural pixel-refresh pattern. It tracks pointer activity per
-output and keyboard focus per window, and dismisses the overlay on any input.
+overlay on that output only: a black surface (all OLED pixels off), an
+animated procedural pixel-refresh pattern, or a calm, noise-free colour drift.
+It tracks pointer activity per output and keyboard focus per window, and
+dismisses the overlay on any input.
 
 It starts automatically with the COSMIC session (XDG autostart) and is
 configured from the cosmic-oled-guard-applet panel applet. Settings are stored

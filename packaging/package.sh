@@ -7,9 +7,9 @@
 #   packaging/package.sh clean      remove dist/ and staging directories
 #
 # Install / remove the result with the system package manager:
-#   sudo dnf install ./dist/cosmic-oled-guard-<ver>-1.fc44.x86_64.rpm
+#   sudo dnf install ./dist/cosmic-oled-guard-<ver>-<rel>.fc44.x86_64.rpm
 #   sudo rpm -e cosmic-oled-guard
-#   sudo apt install ./dist/cosmic-oled-guard_<ver>_amd64.deb
+#   sudo apt install ./dist/cosmic-oled-guard_<debver>_amd64.deb
 #   sudo apt remove cosmic-oled-guard
 
 set -euo pipefail
@@ -42,6 +42,19 @@ if [[ -z "$VERSION" ]]; then
 fi
 echo "==> cosmic-oled-guard $VERSION"
 
+# Prerelease versions (`0.3.0-beta.1`) need different spellings:
+#   RPM: the version may not contain '-', so Version=0.3.0, Release=0.1.beta.1
+#   DEB: '-' is the Debian revision separator; '~' sorts the prerelease before
+#        the final release (0.3.0~beta.1 < 0.3.0)
+rpm_version=${VERSION%%-*}
+if [[ "$VERSION" == *-* ]]; then
+    rpm_release="0.1.${VERSION#*-}"
+    deb_version="${VERSION/-/\~}"
+else
+    rpm_release=1
+    deb_version="$VERSION"
+fi
+
 echo "==> building release binaries"
 cargo build --release
 
@@ -67,10 +80,11 @@ build_rpm() {
     echo "==> building RPM"
     rm -rf "$ROOT/target/rpmbuild"
     rpmbuild -bb packaging/cosmic-oled-guard.spec \
-        --define "version $VERSION" \
+        --define "version $rpm_version" \
+        --define "release $rpm_release" \
         --define "pkgroot $STAGE" \
         --define "_topdir $ROOT/target/rpmbuild"
-    cp "$ROOT"/target/rpmbuild/RPMS/*/cosmic-oled-guard-"$VERSION"-*.rpm "$DIST"/
+    cp "$ROOT"/target/rpmbuild/RPMS/*/cosmic-oled-guard-"$rpm_version"-*.rpm "$DIST"/
 }
 
 build_deb() {
@@ -103,7 +117,7 @@ build_deb() {
 
     cat > "$debroot/DEBIAN/control" <<EOF
 Package: cosmic-oled-guard
-Version: $VERSION
+Version: $deb_version
 Section: graphics
 Priority: optional
 Architecture: $arch
@@ -112,9 +126,10 @@ Installed-Size: $size
 Maintainer: $maintainer
 Description: per-display OLED burn-in screensaver for the COSMIC desktop
  cosmic-oled-guard turns off an idle display on COSMIC by mapping a fullscreen
- overlay on that output only: a black surface (all OLED pixels off) or an
- animated procedural pixel-refresh pattern. It tracks pointer activity per
- output and keyboard focus per window, and dismisses the overlay on any input.
+ overlay on that output only: a black surface (all OLED pixels off), an
+ animated procedural pixel-refresh pattern, or a calm, noise-free colour drift.
+ It tracks pointer activity per output and keyboard focus per window, and
+ dismisses the overlay on any input.
  .
  It starts automatically with the COSMIC session (XDG autostart) and is
  configured from the cosmic-oled-guard-applet panel applet. Settings are stored
@@ -146,7 +161,7 @@ EOF
     chmod 755 "$debroot/DEBIAN/postinst" "$debroot/DEBIAN/postrm"
 
     dpkg-deb --build --root-owner-group "$debroot" \
-        "$DIST/cosmic-oled-guard_${VERSION}_${arch}.deb"
+        "$DIST/cosmic-oled-guard_${deb_version}_${arch}.deb"
 }
 
 [[ "$WHAT" == "all" || "$WHAT" == "rpm" ]] && build_rpm

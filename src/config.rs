@@ -135,16 +135,20 @@ pub enum ScreenMode {
     /// Fullscreen black surface: every OLED pixel is turned off.
     #[default]
     Black,
-    /// Animated pixel-refresh pattern that keeps changing every pixel.
+    /// Animated pixel-refresh pattern that keeps changing every pixel (with noise).
     Refresh,
+    /// Slow, soft colour drift without noise: every pixel still changes colour
+    /// and brightness, but gently, so it is easy on the eyes.
+    Calm,
 }
 
 impl ScreenMode {
-    /// CLI value (`--mode black|refresh`).
+    /// CLI value (`--mode black|refresh|calm`).
     pub fn parse(value: &str) -> Option<Self> {
         match value {
             "black" | "Black" => Some(Self::Black),
             "refresh" | "Refresh" => Some(Self::Refresh),
+            "calm" | "Calm" => Some(Self::Calm),
             _ => None,
         }
     }
@@ -155,6 +159,7 @@ impl fmt::Display for ScreenMode {
         f.write_str(match self {
             Self::Black => "black",
             Self::Refresh => "refresh",
+            Self::Calm => "calm",
         })
     }
 }
@@ -175,7 +180,7 @@ pub struct OutputSettings {
 pub struct GuardConfig {
     /// Master switch: `false` disables the screensaver everywhere.
     pub enabled: bool,
-    /// What an idle output shows: a black screen or the animated pixel refresh.
+    /// What an idle output shows: a black screen, the pixel refresh or the calm drift.
     pub mode: ScreenMode,
     /// Global idle timeout in seconds; `0` disables the screensaver everywhere.
     pub timeout_secs: u32,
@@ -391,6 +396,9 @@ mod tests {
     fn mode_roundtrip() {
         assert_eq!(ScreenMode::parse("black"), Some(ScreenMode::Black));
         assert_eq!(ScreenMode::parse("refresh"), Some(ScreenMode::Refresh));
+        assert_eq!(ScreenMode::parse("calm"), Some(ScreenMode::Calm));
+        assert_eq!(ScreenMode::parse("Calm"), Some(ScreenMode::Calm));
+        assert_eq!(ScreenMode::Calm.to_string(), "calm");
         assert_eq!(ScreenMode::parse("other"), None);
         assert_eq!(ScreenMode::default(), ScreenMode::Black);
     }

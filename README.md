@@ -8,7 +8,7 @@ that monitor only**, the pointer cursor is hidden over it, and any activity on
 that screen (pointer motion, a click, typing in a window located on it) brings
 it back immediately.
 
-Two modes (switchable on the fly in the applet):
+Three modes (switchable on the fly in the applet):
 
 * **Black screen** — a black overlay: every OLED pixel is turned off.
 * **Pixel refresh** — a procedurally generated animation (a drifting hue
@@ -16,6 +16,11 @@ Two modes (switchable on the fly in the applet):
   cycling every pixel of the panel through different colours and brightness
   levels — the same idea as "pixel refresher" videos, but with no files and no
   decoding.
+* **Calm gradient** *(new in 0.3.0, `beta` branch)* — a slow, soft colour
+  drift: two large pastel clouds move over a slowly rotating hue field, with
+  no per-pixel noise, no sharp edges and no flicker. Brightness stays within
+  12–52 % and changes by well under 0.1 % per frame, so it does not strain the
+  eyes while every pixel still keeps changing colour and brightness.
 
 Settings live in cosmic-config and are edited from a **COSMIC panel applet**
 (all settings in one popover). Tested on Fedora 44, `cosmic-comp` /
@@ -27,9 +32,9 @@ Settings live in cosmic-config and are edited from a **COSMIC panel applet**
 ### RPM / DEB packages (recommended)
 
 ```bash
-packaging/package.sh          # builds dist/cosmic-oled-guard-0.2.1-1.fc44.x86_64.rpm and dist/cosmic-oled-guard_0.2.1_amd64.deb
-sudo dnf install ./dist/cosmic-oled-guard-0.2.1-1.fc44.x86_64.rpm   # Fedora
-sudo apt install ./dist/cosmic-oled-guard_0.2.1_amd64.deb           # Debian/Ubuntu
+packaging/package.sh          # builds dist/cosmic-oled-guard-0.3.0-0.1.beta.1.fc44.x86_64.rpm and dist/cosmic-oled-guard_0.3.0~beta.1_amd64.deb
+sudo dnf install ./dist/cosmic-oled-guard-0.3.0-0.1.beta.1.fc44.x86_64.rpm   # Fedora
+sudo apt install ./dist/cosmic-oled-guard_0.3.0~beta.1_amd64.deb               # Debian/Ubuntu
 sudo dnf remove cosmic-oled-guard                                   # uninstall
 sudo apt remove cosmic-oled-guard
 ```
@@ -105,12 +110,12 @@ API: native panel applets are ordinary Rust/libcosmic Wayland clients.
 | **Enable screensaver** | master switch |
 | **Idle timeout** | global idle timeout: 1, 3, 5, 10, 15, 30 min, 1 h (default **5 min**) |
 | **Fade in** | overlay fade-in: Off, 1, 2, 5 s (default **2 s**) |
-| **When a display is idle** | mode: **Black screen** or **Pixel refresh** |
+| **When a display is idle** | mode: **Black screen**, **Pixel refresh** or **Calm gradient** |
 | **Displays** | per detected monitor (`eDP-1`, `HDMI-A-1`, …): `Default (…)`, a fixed timeout or `Disabled` |
 
 Everything applies immediately, without restarting the daemon. Settings are
 stored in cosmic-config: `~/.config/cosmic/io.github.cosmic_oled_guard/v1/<field>`
-(RON, one file per field): `enabled`, `mode` (`Black` / `Refresh`),
+(RON, one file per field): `enabled`, `mode` (`Black` / `Refresh` / `Calm`),
 `timeout_secs`, `fade_secs`, `outputs`
 (`{"eDP-1": (enabled: None, timeout_secs: Some(120))}`), `panel_applet_added`
 (bookkeeping for the one-time panel placement). No config file has to be
@@ -128,7 +133,7 @@ shows a hint that the daemon is not running).
 
 ```
 --timeout <DUR>   override the timeout for all outputs (300, 90s, 5m, 1h30m, 0 — off)
---mode <MODE>     black | refresh
+--mode <MODE>     black | refresh | calm
 --fade <DUR>      fade-in duration (0 — instant)
 --dry-run         only log what would happen, never map overlays
 -v                debug logging
@@ -142,6 +147,7 @@ shows a hint that the daemon is not running).
 | Fullscreen layer above the panel without taking keyboard focus | `zwlr_layer_shell_v1` (layer `overlay`, `exclusive_zone = -1`, `keyboard_interactivity = none`) + `wp_viewporter` |
 | Black screen | `wp_single_pixel_buffer_manager_v1`: a 1×1 black buffer stretched over the output; alpha fade via `wl_surface.frame` |
 | Pixel refresh | `wl_shm` (memfd, `XRGB8888`): two 180p buffers matching the output aspect, one frame every ~33 ms (30 fps), `wl_buffer.release` for buffer reuse; the animation timer stops itself when no overlays remain |
+| Calm gradient | the same shm buffer pair and timer, filled with two smooth low-frequency sine clouds and a slowly rotating pastel hue (no noise; brightness 12–52 %, neutral to the eyes) |
 | Which output has the cursor and whether it moves | `ext-image-copy-capture`: a cursor session per `wl_output` (`enter` / `leave` / `position`); no frames are requested |
 | Global input activity (including the keyboard) | `ext-idle-notify-v1` v2: `get_input_idle_notification(0)` — ignores idle inhibitors, which is exactly what OLED protection wants |
 | Which output has keyboard focus | `zcosmic_toplevel_info_v1` (v1): a toplevel's `state.activated` → its `output_enter` / `output_leave` |
@@ -201,6 +207,9 @@ Live checks:
 
 # a real overlay after 3 s of inactivity, pixel-refresh mode, no fade:
 ./target/release/cosmic-oled-guard --timeout 3s --mode refresh --fade 0s -v
+
+# the calm gradient instead of the noisy pixel refresh:
+./target/release/cosmic-oled-guard --timeout 3s --mode calm --fade 0s -v
 # (any pointer motion/key press dismisses the overlay; Ctrl+C quits)
 ```
 

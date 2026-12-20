@@ -8,13 +8,18 @@
 этом экране (движение курсора, клик, ввод в окне, которое на нём находится)
 сразу поднимает его обратно.
 
-Два режима (переключаются на лету в апплете):
+Три режима (переключаются на лету в апплете):
 
 * **Black screen** — чёрный слой: все пиксели OLED выключаются.
 * **Pixel refresh** — процедурно генерируемая анимация (дрейфующий градиент
   оттенка, две бегущие полосы яркости и попиксельный шум), которая постоянно
   «прогоняет» все пиксели экрана через разные цвета и уровни яркости — тот же
   смысл, что у «восстанавливающих» видео, но без файлов и декодирования.
+* **Calm gradient** *(новое в 0.3.0, ветка `beta`)* — медленный мягкий дрейф
+  цвета: два больших пастельных «облака» плывут по медленно вращающемуся полю
+  оттенка, без попиксельного шума, резких границ и мерцания. Яркость держится
+  в пределах 12–52 % и меняется меньше чем на 0.1 % за кадр — по глазам не
+  бьёт, но каждый пиксель продолжает менять цвет и яркость.
 
 Настройки живут в cosmic-config и редактируются из **панельного апплета
 COSMIC** (все настройки в одном поповере). Проверено на Fedora 44,
@@ -26,9 +31,9 @@ COSMIC** (все настройки в одном поповере). Прове�
 ### Пакеты RPM / DEB (рекомендуется)
 
 ```bash
-packaging/package.sh          # собирает dist/cosmic-oled-guard-0.2.1-1.fc44.x86_64.rpm и dist/cosmic-oled-guard_0.2.1_amd64.deb
-sudo dnf install ./dist/cosmic-oled-guard-0.2.1-1.fc44.x86_64.rpm   # Fedora
-sudo apt install ./dist/cosmic-oled-guard_0.2.1_amd64.deb           # Debian/Ubuntu
+packaging/package.sh          # собирает dist/cosmic-oled-guard-0.3.0-0.1.beta.1.fc44.x86_64.rpm и dist/cosmic-oled-guard_0.3.0~beta.1_amd64.deb
+sudo dnf install ./dist/cosmic-oled-guard-0.3.0-0.1.beta.1.fc44.x86_64.rpm   # Fedora
+sudo apt install ./dist/cosmic-oled-guard_0.3.0~beta.1_amd64.deb               # Debian/Ubuntu
 sudo dnf remove cosmic-oled-guard                                   # удаление
 sudo apt remove cosmic-oled-guard
 ```
@@ -102,12 +107,12 @@ Guard** и перетаскивать в списке как обычно. Ес�
 | **Enable screensaver** | общий выключатель |
 | **Idle timeout** | глобальный таймаут простоя: 1, 3, 5, 10, 15, 30 мин, 1 ч (по умолчанию **5 мин**) |
 | **Fade in** | плавное появление: Off, 1, 2, 5 с (по умолчанию **2 с**) |
-| **When a display is idle** | режим: **Black screen** или **Pixel refresh** |
+| **When a display is idle** | режим: **Black screen**, **Pixel refresh** или **Calm gradient** |
 | **Displays** | для каждого найденного монитора (`eDP-1`, `HDMI-A-1`, …): `Default (…)`, конкретный таймаут или `Disabled` |
 
 Всё применяется сразу, без перезапуска демона. Настройки хранятся в
 cosmic-config: `~/.config/cosmic/io.github.cosmic_oled_guard/v1/<поле>` (RON,
-по файлу на поле): `enabled`, `mode` (`Black` / `Refresh`), `timeout_secs`,
+по файлу на поле): `enabled`, `mode` (`Black` / `Refresh` / `Calm`), `timeout_secs`,
 `fade_secs`, `outputs` (`{"eDP-1": (enabled: None, timeout_secs: Some(120))}`),
 `panel_applet_added` (служебная отметка об однократном добавлении в панель).
 Файл конфигурации создавать не нужно — отсутствующие поля берут значения по
@@ -124,7 +129,7 @@ cosmic-config: `~/.config/cosmic/io.github.cosmic_oled_guard/v1/<поле>` (RON
 
 ```
 --timeout <DUR>   переопределить таймаут для всех выходов (300, 90s, 5m, 1h30m, 0 — выкл.)
---mode <MODE>     black | refresh
+--mode <MODE>     black | refresh | calm
 --fade <DUR>      длительность появления (0 — мгновенно)
 --dry-run         только писать в лог, оверлеи не создавать
 -v                debug-логи
@@ -138,6 +143,7 @@ cosmic-config: `~/.config/cosmic/io.github.cosmic_oled_guard/v1/<поле>` (RON
 | Полноэкранный слой поверх панели, без захвата клавиатуры | `zwlr_layer_shell_v1` (layer `overlay`, `exclusive_zone = -1`, `keyboard_interactivity = none`) + `wp_viewporter` |
 | Black screen | `wp_single_pixel_buffer_manager_v1`: 1×1 чёрный буфер, растянутый на выход; альфа-фаза через `wl_surface.frame` |
 | Pixel refresh | `wl_shm` (memfd, `XRGB8888`): два буфера 180p по аспекту выхода, кадр каждые ~33 мс (30 fps), `wl_buffer.release` для переиспользования буферов; таймер анимации останавливает себя, когда оверлеев нет |
+| Calm gradient | те же два shm-буфера и таймер; заполняются двумя плавными низкочастотными синусоидальными «облаками» и медленно вращающимся пастельным оттенком (без шума; яркость 12–52 %, глазу нейтрально) |
 | На каком выходе курсор и двигается ли он | `ext-image-copy-capture`: cursor session на каждый `wl_output` (`enter` / `leave` / `position`); кадры не запрашиваются |
 | Глобальная активность ввода (включая клавиатуру) | `ext-idle-notify-v1` v2: `get_input_idle_notification(0)` — игнорирует idle-inhibitors, что для защиты OLED и нужно |
 | Какой выход в фокусе клавиатуры | `zcosmic_toplevel_info_v1` (v1): `state.activated` у toplevel → его `output_enter` / `output_leave` |
@@ -197,6 +203,9 @@ cargo fmt
 
 # реальный оверлей через 3 с простоя, режим pixel refresh, без fade:
 ./target/release/cosmic-oled-guard --timeout 3s --mode refresh --fade 0s -v
+
+# спокойный градиент вместо шумного pixel refresh:
+./target/release/cosmic-oled-guard --timeout 3s --mode calm --fade 0s -v
 # (любое движение курсора/клавиша снимает оверлей; Ctrl+C — выход)
 ```
 
