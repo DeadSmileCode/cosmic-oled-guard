@@ -1,0 +1,45 @@
+# AGENTS.md
+
+cosmic-oled-guard is a single Rust crate building two COSMIC (Wayland) binaries: `cosmic-oled-guard` (the daemon that maps a fullscreen overlay on idle outputs — OLED burn-in protection) and `cosmic-oled-guard-applet` (a libcosmic panel applet with all settings). Settings travel only through cosmic-config; the daemon also publishes the present outputs in a runtime JSON file for the applet.
+
+## Commands
+
+| Task | Command |
+|---|---|
+| Build daemon only (no libcosmic, fast) | `cargo build --no-default-features --bin cosmic-oled-guard` |
+| Build both release binaries | `cargo build --release` (`libcosmic` comes from git with the `iced` submodule; first build is slow and needs network) |
+| Unit tests | `cargo test --no-default-features` |
+| Lint | `cargo clippy --no-default-features --all-targets && cargo clippy --bin cosmic-oled-guard-applet` |
+| Format | `cargo fmt` |
+| Live check, no overlay | `./target/debug/cosmic-oled-guard --dry-run --timeout 5s -v` |
+| Live overlay (COVERS THE SCREEN) | `./target/release/cosmic-oled-guard --timeout 3s --mode refresh --fade 0s -v` |
+| Build RPM + DEB into `dist/` | `packaging/package.sh` (`rpm`, `deb`, `clean` subcommands) |
+| User-level dev install / remove | `./install.sh` / `./install.sh --uninstall` |
+
+## Layout
+
+- `src/lib.rs`, `src/config.rs` — shared: `APP_ID = io.github.cosmic_oled_guard`, `GuardConfig` (cosmic-config derive, `#[version = 1]`), `ScreenMode`, `parse_duration`, `format_secs`, `outputs.json` helpers.
+- `src/main.rs` — daemon in one file: Wayland client (layer-shell, cursor sessions, idle-notify, toplevel-info), `Overlay` (black / refresh), pattern renderer, hotplug re-bind, config watch, CLI.
+- `src/applet.rs` — libcosmic applet: popup with enable/mode/timeout/fade + per-display dropdowns. Only writes cosmic-config.
+- `resources/` — applet + autostart `.desktop` files and icons; `packaging/` — `package.sh` and the rpmbuild spec; `install.sh` — user-level dev install.
+
+## Invariants
+
+- Settings have one source of truth: cosmic-config (`~/.config/cosmic/io.github.cosmic_oled_guard/v1/<field>`, RON, one file per field; defaults: enabled, black, 300 s, fade 2 s). Daemon watches via `cosmic_config::calloop::ConfigWatchSource`, applet via `core.watch_config::<GuardConfig>()`. Do not reintroduce a TOML config.
+- Daemon and applet never talk directly; the daemon writes present outputs to `$XDG_RUNTIME_DIR/cosmic-oled-guard/outputs.json` every 10 s, the applet treats it as live if mtime < 45 s.
+- The applet desktop-file stem must equal `APP_ID`; cosmic-panel finds applets by desktop stem and matches windows by that id.
+- Overlay layer surface: `Overlay` layer, `exclusive_zone = -1`, `KeyboardInteractivity::None` (it must never take keyboard focus; input wakes the output via idle-notify).
+- Black mode = 1×1 `wp_single_pixel_buffer_manager` buffer + viewporter + frame-callback fade. Refresh mode = 2 shm buffers in one memfd (`Xrgb8888`, 180 lines, width from aspect, ~30 fps) driven by a calloop timer that drops itself when no refresh overlay exists.
+- CLI flags (`--timeout`, `--mode`, `--fade`) override config for testing only.
+
+## Gotchas
+
+- Hotplug: cosmic-comp sends `output_enter` only for `wl_output`s the client had bound when `zcosmic_toplevel_info_v1` was bound, and only when a toplevel is announced. After a new `wl_output` global `rebind_toplevel_info` calls `stop()` on the old info object and binds a fresh v1. Never send `destroy()` on a stopped info object (protocol forbids further requests).
+- Fedora COSMIC autostart: cosmic-session lacks the `autostart` feature; `/etc/xdg/autostart/cosmic-oled-guard.desktop` becomes `app-cosmic\x2doled\x2dguard@autostart.service` via systemd-xdg-autostart-generator (cosmic-session.target → xdg-desktop-autostart.target). After removing the desktop file run `systemctl --user daemon-reload`.
+- Applet entry needs `X-CosmicApplet=true`, `X-CosmicHoverPopup=Auto`, `NoDisplay=true`, `Exec=cosmic-oled-guard-applet %F`; panel membership lives in `~/.config/cosmic/com.system76.CosmicPanel.Panel/v1/plugins_{wings,center}`.
+- Testing the applet in the live panel: edit `plugins_wings` via replace with a temp name starting `.atomicwrite` (cosmic-config's watcher skips those). Any other temp name causes a second config reload while the applet has not connected yet → cosmic-panel spawns a duplicate. Always restore the user's panel config afterwards; do not leave the applet in their panel.
+- Do not toggle panel `autohide` in a live session for screenshots: showing the panel resized client windows and crashed cosmic-files 1.11.0 (panic in iced_tiny_skia compositor).
+- `Message` and `OutputChoice` in `applet.rs` must be `pub` (E0446 on `Application::Message`); `cosmic::iced::time::every` needs the `tokio` libcosmic feature.
+- `wl_shm::create_pool` takes `BorrowedFd` (`file.as_fd()`); `wl_shm_pool.create_buffer` takes `wl_shm::Format::{Xrgb8888,...}` directly. `wl_buffer` needs a custom `Dispatch<WlBuffer, BufferToken>` next to `delegate_noop!(... wl_buffer::WlBuffer)` for the single-pixel buffers.
+- `packaging/package.sh deb` runs on any distro with `dpkg-deb`; it derives `libc6 (>= …)` from `objdump -T` (currently 2.43 because it is built on Fedora 44) and adds `libxkbcommon0` (the applet links `libxkbcommon.so.0`). The RPM auto-requires come from rpmbuild.
+- `cosmic-oled-guard` prints `ready: …` with protocol availability at startup; `--dry-run -v` is the fastest way to verify cursor sessions, toplevel info and the config watch without blanking the screen.

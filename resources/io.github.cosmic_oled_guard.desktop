@@ -1,0 +1,13 @@
+[Desktop Entry]
+Name=OLED Guard
+Comment=Screensaver for idle displays (OLED burn-in protection)
+Type=Application
+Icon=io.github.cosmic_oled_guard
+Exec=cosmic-oled-guard-applet %F
+Terminal=false
+StartupNotify=true
+Categories=COSMIC;
+Keywords=COSMIC;OLED;screensaver;burn-in;display;applet;
+NoDisplay=true
+X-CosmicApplet=true
+X-CosmicHoverPopup=Auto

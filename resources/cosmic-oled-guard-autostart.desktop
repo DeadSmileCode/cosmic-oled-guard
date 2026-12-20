@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=OLED Guard
+Comment=Per-display screensaver against OLED burn-in
+Exec=cosmic-oled-guard
+Terminal=false
+NoDisplay=true
+OnlyShowIn=COSMIC;
