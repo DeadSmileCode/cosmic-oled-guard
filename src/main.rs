@@ -165,8 +165,14 @@ struct OutputKey(u64);
 const HUE_STEPS: usize = 256;
 /// Saturation of the pixel-refresh pattern.
 const REFRESH_SATURATION: f64 = 0.85;
-/// Hue drift speed of the calm pattern, in hue cycles per second (~2 min per cycle).
-const CALM_HUE_SPEED: f64 = 0.009;
+/// Periods (seconds) of the two brightness waves of the calm pattern. They are
+/// deliberately different (16 s and 20 s): the combined field repeats only every
+/// LCM(16, 20) = 80 s, over which every pixel has exactly the same average
+/// brightness — no permanently bright or dark area can form.
+const CALM_WAVE1_PERIOD: f64 = 16.0;
+const CALM_WAVE2_PERIOD: f64 = 20.0;
+/// Full hue rotation period at a fixed point of the calm pattern.
+const CALM_HUE_PERIOD: f64 = 45.0;
 /// Brightness range of the calm pattern before the fade-in multiplier: never
 /// fully black and never bright, so it is easy on the eyes.
 const CALM_MIN_LEVEL: f64 = 0.12;
@@ -293,11 +299,17 @@ fn render_refresh_frame(
 /// Render one frame of the calm gradient into `pixels` (XRGB8888 words in
 /// native byte order).
 ///
-/// Two large, soft colour clouds drift very slowly (periods of a minute or
-/// more) over a slowly rotating pastel hue field. There is no per-pixel noise,
-/// no sharp edges and no rapid flicker: brightness stays in the 12-52 % range
-/// and changes by well under 0.1 % per frame, so it is easy on the eyes while
-/// every pixel still keeps changing colour and brightness.
+/// Two soft diagonal plane waves travel across the screen in different
+/// directions (periods 16 s and 20 s), producing an interference pattern of
+/// pastel clouds that visibly drifts and morphs, while a slowly rotating hue
+/// field shifts colours on a 45 s cycle. There is no per-pixel noise, no sharp
+/// edges and no rapid flicker: brightness stays in the 12-52 % range and changes
+/// by well under 1 % (under one 8-bit step) per frame.
+///
+/// Both waves are *travelling*, never standing: every pixel goes through its own
+/// bright and dark phase, and over the 80 s common period the time-averaged
+/// brightness is identical for every pixel, so no permanently bright or dark
+/// spot (which would wear the OLED unevenly) can appear.
 fn render_calm_frame(pixels: &mut [u8], width: u32, height: u32, time: f64, brightness: f64) {
     let w = width.max(1) as usize;
     let h = height.max(1) as usize;
@@ -307,31 +319,34 @@ fn render_calm_frame(pixels: &mut [u8], width: u32, height: u32, time: f64, brig
     let inv_w = 1.0 / w as f64;
     let inv_h = 1.0 / h as f64;
 
-    // Per column: the u-dependent phase of both waves. `sin(A + B)` is expanded
-    // so the inner trig calls happen once per column and per row, not per pixel.
-    // Each entry stores (u, sin A1, cos A1, sin A2, cos A2).
+    // Phase of the two waves, in turns:
+    //   wave1: 0.85*u - 0.45*v - t/16   (travels right and up)
+    //   wave2: 0.50*u + 0.90*v + t/20   (travels left and down)
+    // `sin(A + B)` is expanded so trig runs once per column and per row.
+    // Each column stores (u, sin A1, cos A1, sin A2, cos A2).
     let mut columns = vec![(0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64); w];
     for (x, column) in columns.iter_mut().enumerate() {
         let u = x as f64 * inv_w;
-        let a1 = tau * (0.75 * u - 0.011 * time);
-        let a2 = tau * (0.31 * u - 0.0035 * time);
+        let a1 = tau * (0.85 * u - time / CALM_WAVE1_PERIOD);
+        let a2 = tau * (0.50 * u + time / CALM_WAVE2_PERIOD);
         *column = (u, a1.sin(), a1.cos(), a2.sin(), a2.cos());
     }
 
     for y in 0..h {
         let v = y as f64 * inv_h;
-        // Row phases: the slow drift of the two overlapping colour clouds.
-        let b1 = tau * (0.42 * v + 0.0045 * time);
-        let b2 = tau * (0.58 * v + 0.008 * time);
+        // The v-dependent part of the phases does not change over time: that is
+        // what makes the waves travel instead of standing in place.
+        let b1 = tau * (-0.45 * v);
+        let b2 = tau * (0.90 * v);
         let (sin_b1, cos_b1, sin_b2, cos_b2) = (b1.sin(), b1.cos(), b2.sin(), b2.cos());
-        let hue_row = time * CALM_HUE_SPEED + v * 0.08;
+        let hue_row = time / CALM_HUE_PERIOD + v * 0.10;
         let row_offset = y * w * 4;
         for (x, &(u, sin_a1, cos_a1, sin_a2, cos_a2)) in columns.iter().enumerate() {
-            let wave1 = 0.5 + 0.5 * (sin_a1 * cos_b1 + cos_a1 * sin_b1);
-            let wave2 = 0.5 + 0.5 * (sin_a2 * cos_b2 + cos_a2 * sin_b2);
-            let glow = 0.58 * wave1 + 0.42 * wave2;
+            let sum = 0.55 * (sin_a1 * cos_b1 + cos_a1 * sin_b1)
+                + 0.45 * (sin_a2 * cos_b2 + cos_a2 * sin_b2);
+            let glow = 0.5 + 0.5 * sum;
 
-            let hue = (hue_row + u * 0.13).rem_euclid(1.0);
+            let hue = (hue_row + u * 0.22).rem_euclid(1.0);
             let sat = CALM_MIN_SAT + (CALM_MAX_SAT - CALM_MIN_SAT) * (1.0 - glow);
             let level = brightness * (CALM_MIN_LEVEL + (CALM_MAX_LEVEL - CALM_MIN_LEVEL) * glow);
             let [r, g, b] = hsv_to_rgb(hue, sat, level);
@@ -358,7 +373,7 @@ struct BufferToken {
 enum Animation {
     /// Fast-changing pixel refresh with per-pixel noise (`ScreenMode::Refresh`).
     Refresh,
-    /// Slow, soft colour drift (`ScreenMode::Calm`).
+    /// Soft pastel waves drifting across the screen (`ScreenMode::Calm`).
     Calm,
 }
 
@@ -2028,6 +2043,57 @@ mod tests {
         render_calm_frame(&mut black, width, height, 0.0, 0.0);
         let (black_px, _) = black.as_chunks::<4>();
         assert!(black_px.iter().all(|px| px[..3] == [0, 0, 0]));
+    }
+
+    #[test]
+    fn calm_pattern_travels_and_has_no_fixed_spots() {
+        let (width, height) = (16u32, 9u32);
+        let len = (width * height * 4) as usize;
+        let mut frame = vec![0u8; len];
+
+        // Common period of the two waves: lcm(16 s, 20 s) = 80 s. Sample it evenly
+        // and accumulate each pixel's brightness (max RGB channel = HSV value).
+        let samples = 80u32;
+        let mut sums = vec![0u32; (width * height) as usize];
+        for step in 0..samples {
+            let time = step as f64 * (80.0 / samples as f64);
+            render_calm_frame(&mut frame, width, height, time, 1.0);
+            for (index, px) in frame.as_chunks::<4>().0.iter().enumerate() {
+                sums[index] += px[..3].iter().copied().max().unwrap_or(0) as u32;
+            }
+        }
+        // Time-averaged brightness is the same everywhere (mean brightness
+        // 12 % + 40 % * 0.5 = 32 %, i.e. ~82/255 per sample): no permanently
+        // bright or dark area that could wear the panel unevenly.
+        let min_avg = *sums.iter().min().unwrap();
+        let max_avg = *sums.iter().max().unwrap();
+        assert!(
+            max_avg - min_avg <= samples,
+            "fixed bright/dark spots: {min_avg}..{max_avg}"
+        );
+        let mean = sums.iter().sum::<u32>() as f64 / sums.len() as f64 / samples as f64;
+        assert!(
+            (mean - 82.0).abs() <= 2.0,
+            "unexpected mean brightness {mean}"
+        );
+
+        // Visibly moving within a few seconds (not a static screensaver).
+        let mut now = vec![0u8; len];
+        let mut later = vec![0u8; len];
+        render_calm_frame(&mut now, width, height, 0.0, 1.0);
+        render_calm_frame(&mut later, width, height, 4.0, 1.0);
+        let max_diff = now
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(later.as_chunks::<4>().0.iter())
+            .flat_map(|(a, b)| (0..3).map(move |i| a[i].abs_diff(b[i])))
+            .max()
+            .unwrap_or(0);
+        assert!(
+            max_diff >= 20,
+            "calm pattern barely moves: {max_diff}/255 in 4 s"
+        );
     }
 
     #[test]

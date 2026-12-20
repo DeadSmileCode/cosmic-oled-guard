@@ -16,11 +16,14 @@ Three modes (switchable on the fly in the applet):
   cycling every pixel of the panel through different colours and brightness
   levels — the same idea as "pixel refresher" videos, but with no files and no
   decoding.
-* **Calm gradient** *(new in 0.3.0, `beta` branch)* — a slow, soft colour
-  drift: two large pastel clouds move over a slowly rotating hue field, with
-  no per-pixel noise, no sharp edges and no flicker. Brightness stays within
-  12–52 % and changes by well under 0.1 % per frame, so it does not strain the
-  eyes while every pixel still keeps changing colour and brightness.
+* **Calm gradient** *(new in 0.3.0, `beta` branch)* — soft pastel clouds
+  drifting across the screen: two travelling diagonal waves (periods 16 s and
+  20 s) whose interference pattern visibly moves and morphs over a hue field
+  rotating every 45 s. No per-pixel noise, no sharp edges, no flicker:
+  brightness stays within 12–52 % and changes by under 1 % (less than one
+  8-bit step) per frame. Every pixel passes through its own bright and dark
+  phases and has the same 80 s time-averaged brightness, so no permanently
+  bright or dark spot (uneven wear) can form.
 
 Settings live in cosmic-config and are edited from a **COSMIC panel applet**
 (all settings in one popover). Tested on Fedora 44, `cosmic-comp` /
@@ -32,9 +35,9 @@ Settings live in cosmic-config and are edited from a **COSMIC panel applet**
 ### RPM / DEB packages (recommended)
 
 ```bash
-packaging/package.sh          # builds dist/cosmic-oled-guard-0.3.0-0.1.beta.1.fc44.x86_64.rpm and dist/cosmic-oled-guard_0.3.0~beta.1_amd64.deb
-sudo dnf install ./dist/cosmic-oled-guard-0.3.0-0.1.beta.1.fc44.x86_64.rpm   # Fedora
-sudo apt install ./dist/cosmic-oled-guard_0.3.0~beta.1_amd64.deb               # Debian/Ubuntu
+packaging/package.sh          # builds dist/cosmic-oled-guard-0.3.0-0.1.beta.2.fc44.x86_64.rpm and dist/cosmic-oled-guard_0.3.0~beta.2_amd64.deb
+sudo dnf install ./dist/cosmic-oled-guard-0.3.0-0.1.beta.2.fc44.x86_64.rpm   # Fedora
+sudo apt install ./dist/cosmic-oled-guard_0.3.0~beta.2_amd64.deb               # Debian/Ubuntu
 sudo dnf remove cosmic-oled-guard                                   # uninstall
 sudo apt remove cosmic-oled-guard
 ```
@@ -147,7 +150,7 @@ shows a hint that the daemon is not running).
 | Fullscreen layer above the panel without taking keyboard focus | `zwlr_layer_shell_v1` (layer `overlay`, `exclusive_zone = -1`, `keyboard_interactivity = none`) + `wp_viewporter` |
 | Black screen | `wp_single_pixel_buffer_manager_v1`: a 1×1 black buffer stretched over the output; alpha fade via `wl_surface.frame` |
 | Pixel refresh | `wl_shm` (memfd, `XRGB8888`): two 180p buffers matching the output aspect, one frame every ~33 ms (30 fps), `wl_buffer.release` for buffer reuse; the animation timer stops itself when no overlays remain |
-| Calm gradient | the same shm buffer pair and timer, filled with two smooth low-frequency sine clouds and a slowly rotating pastel hue (no noise; brightness 12–52 %, neutral to the eyes) |
+| Calm gradient | the same shm buffer pair and timer, filled with two travelling low-frequency sine waves (16 s / 20 s periods) and a pastel hue rotation (45 s), no noise; brightness 12–52 %, per-frame change < 1/255, identical per-pixel time-averaged brightness over the 80 s common period (no fixed bright/dark areas) |
 | Which output has the cursor and whether it moves | `ext-image-copy-capture`: a cursor session per `wl_output` (`enter` / `leave` / `position`); no frames are requested |
 | Global input activity (including the keyboard) | `ext-idle-notify-v1` v2: `get_input_idle_notification(0)` — ignores idle inhibitors, which is exactly what OLED protection wants |
 | Which output has keyboard focus | `zcosmic_toplevel_info_v1` (v1): a toplevel's `state.activated` → its `output_enter` / `output_leave` |

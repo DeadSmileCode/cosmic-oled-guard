@@ -2,12 +2,12 @@
 #
 #   rpmbuild -bb packaging/cosmic-oled-guard.spec \
 #       --define "version 0.3.0" \
-#       --define "release 0.1.beta.1" \
+#       --define "release 0.1.beta.2" \
 #       --define "pkgroot $PWD/target/pkgroot" \
 #       --define "_topdir $PWD/target/rpmbuild"
 #
 # package.sh derives `version`/`release` from Cargo.toml: a Cargo prerelease
-# `0.3.0-beta.1` becomes Version 0.3.0 + Release 0.1.beta.1 (RPM versions may
+# `0.3.0-beta.2` becomes Version 0.3.0 + Release 0.1.beta.2 (RPM versions may
 # not contain '-').
 #
 # Cargo builds the binaries; this spec only packages the staged file tree.
