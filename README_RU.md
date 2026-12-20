@@ -15,7 +15,7 @@
   оттенка, две бегущие полосы яркости и попиксельный шум), которая постоянно
   «прогоняет» все пиксели экрана через разные цвета и уровни яркости — тот же
   смысл, что у «восстанавливающих» видео, но без файлов и декодирования.
-* **Calm gradient** *(новое в 0.3.0, ветка `beta`)* — мягкие пастельные
+* **Calm gradient** *(новое в 0.2.2)* — мягкие пастельные
   «облака», плывущие по экрану: две бегущие диагональные волны (периоды 16 с и
   20 с), интерференционная картина которых заметно движется и меняется, поверх
   поля оттенка, поворачивающегося за 45 с. Без попиксельного шума, резких
@@ -35,9 +35,9 @@ COSMIC** (все настройки в одном поповере). Прове�
 ### Пакеты RPM / DEB (рекомендуется)
 
 ```bash
-packaging/package.sh          # собирает dist/cosmic-oled-guard-0.3.0-0.1.beta.2.fc44.x86_64.rpm и dist/cosmic-oled-guard_0.3.0~beta.2_amd64.deb
-sudo dnf install ./dist/cosmic-oled-guard-0.3.0-0.1.beta.2.fc44.x86_64.rpm   # Fedora
-sudo apt install ./dist/cosmic-oled-guard_0.3.0~beta.2_amd64.deb               # Debian/Ubuntu
+packaging/package.sh          # собирает dist/cosmic-oled-guard-0.2.2-1.fc44.x86_64.rpm и dist/cosmic-oled-guard_0.2.2_amd64.deb
+sudo dnf install ./dist/cosmic-oled-guard-0.2.2-1.fc44.x86_64.rpm   # Fedora
+sudo apt install ./dist/cosmic-oled-guard_0.2.2_amd64.deb           # Debian/Ubuntu
 sudo dnf remove cosmic-oled-guard                                   # удаление
 sudo apt remove cosmic-oled-guard
 ```

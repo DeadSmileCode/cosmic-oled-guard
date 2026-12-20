@@ -1,13 +1,14 @@
 # Binary RPM for cosmic-oled-guard, built by ./package.sh:
 #
 #   rpmbuild -bb packaging/cosmic-oled-guard.spec \
-#       --define "version 0.3.0" \
-#       --define "release 0.1.beta.2" \
+#       --define "version 0.2.2" \
+#       --define "release 1" \
 #       --define "pkgroot $PWD/target/pkgroot" \
 #       --define "_topdir $PWD/target/rpmbuild"
 #
-# package.sh derives `version`/`release` from Cargo.toml: a Cargo prerelease
-# `0.3.0-beta.2` becomes Version 0.3.0 + Release 0.1.beta.2 (RPM versions may
+# package.sh derives `version`/`release` from Cargo.toml: a final release stays
+# as is (0.2.2 → Version 0.2.2, Release 1), while a Cargo prerelease
+# `0.2.3-beta.1` becomes Version 0.2.3 + Release 0.1.beta.1 (RPM versions may
 # not contain '-').
 #
 # Cargo builds the binaries; this spec only packages the staged file tree.

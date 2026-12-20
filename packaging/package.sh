@@ -42,10 +42,10 @@ if [[ -z "$VERSION" ]]; then
 fi
 echo "==> cosmic-oled-guard $VERSION"
 
-# Prerelease versions (`0.3.0-beta.1`) need different spellings:
-#   RPM: the version may not contain '-', so Version=0.3.0, Release=0.1.beta.1
+# Prerelease versions (e.g. `0.2.3-beta.1`) need different spellings:
+#   RPM: the version may not contain '-', so Version=0.2.3, Release=0.1.beta.1
 #   DEB: '-' is the Debian revision separator; '~' sorts the prerelease before
-#        the final release (0.3.0~beta.1 < 0.3.0)
+#        the final release (0.2.3~beta.1 < 0.2.3)
 rpm_version=${VERSION%%-*}
 if [[ "$VERSION" == *-* ]]; then
     rpm_release="0.1.${VERSION#*-}"

@@ -16,7 +16,7 @@ Three modes (switchable on the fly in the applet):
   cycling every pixel of the panel through different colours and brightness
   levels — the same idea as "pixel refresher" videos, but with no files and no
   decoding.
-* **Calm gradient** *(new in 0.3.0, `beta` branch)* — soft pastel clouds
+* **Calm gradient** *(new in 0.2.2)* — soft pastel clouds
   drifting across the screen: two travelling diagonal waves (periods 16 s and
   20 s) whose interference pattern visibly moves and morphs over a hue field
   rotating every 45 s. No per-pixel noise, no sharp edges, no flicker:
@@ -35,9 +35,9 @@ Settings live in cosmic-config and are edited from a **COSMIC panel applet**
 ### RPM / DEB packages (recommended)
 
 ```bash
-packaging/package.sh          # builds dist/cosmic-oled-guard-0.3.0-0.1.beta.2.fc44.x86_64.rpm and dist/cosmic-oled-guard_0.3.0~beta.2_amd64.deb
-sudo dnf install ./dist/cosmic-oled-guard-0.3.0-0.1.beta.2.fc44.x86_64.rpm   # Fedora
-sudo apt install ./dist/cosmic-oled-guard_0.3.0~beta.2_amd64.deb               # Debian/Ubuntu
+packaging/package.sh          # builds dist/cosmic-oled-guard-0.2.2-1.fc44.x86_64.rpm and dist/cosmic-oled-guard_0.2.2_amd64.deb
+sudo dnf install ./dist/cosmic-oled-guard-0.2.2-1.fc44.x86_64.rpm   # Fedora
+sudo apt install ./dist/cosmic-oled-guard_0.2.2_amd64.deb           # Debian/Ubuntu
 sudo dnf remove cosmic-oled-guard                                   # uninstall
 sudo apt remove cosmic-oled-guard
 ```
