@@ -1024,7 +1024,7 @@ dependencies = [
 
 [[package]]
 name = "cosmic-oled-guard"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "calloop",
  "calloop-wayland-source",

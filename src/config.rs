@@ -183,6 +183,10 @@ pub struct GuardConfig {
     pub fade_secs: u32,
     /// Per-output overrides.
     pub outputs: HashMap<String, OutputSettings>,
+    /// Set once by the daemon after it has put the applet into the top panel
+    /// (first run after install), so a user who removes the applet from the
+    /// panel does not get it back on the next login.
+    pub panel_applet_added: bool,
 }
 
 impl Default for GuardConfig {
@@ -193,6 +197,7 @@ impl Default for GuardConfig {
             timeout_secs: DEFAULT_TIMEOUT_SECS,
             fade_secs: DEFAULT_FADE_SECS,
             outputs: HashMap::new(),
+            panel_applet_added: false,
         }
     }
 }

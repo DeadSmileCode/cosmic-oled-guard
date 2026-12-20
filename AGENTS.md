@@ -1,6 +1,6 @@
 # AGENTS.md
 
-cosmic-oled-guard is a single Rust crate building two COSMIC (Wayland) binaries: `cosmic-oled-guard` (the daemon that maps a fullscreen overlay on idle outputs — OLED burn-in protection) and `cosmic-oled-guard-applet` (a libcosmic panel applet with all settings). Settings travel only through cosmic-config; the daemon also publishes the present outputs in a runtime JSON file for the applet.
+cosmic-oled-guard is a single Rust crate building two COSMIC (Wayland) binaries: `cosmic-oled-guard` (the daemon that maps a fullscreen overlay on idle outputs — OLED burn-in protection — and on first run puts the applet into the top panel) and `cosmic-oled-guard-applet` (a libcosmic panel applet with all settings). Settings travel only through cosmic-config; the daemon also publishes the present outputs in a runtime JSON file for the applet.
 
 ## Commands
 
@@ -19,7 +19,7 @@ cosmic-oled-guard is a single Rust crate building two COSMIC (Wayland) binaries:
 ## Layout
 
 - `src/lib.rs`, `src/config.rs` — shared: `APP_ID = io.github.cosmic_oled_guard`, `GuardConfig` (cosmic-config derive, `#[version = 1]`), `ScreenMode`, `parse_duration`, `format_secs`, `outputs.json` helpers.
-- `src/main.rs` — daemon in one file: Wayland client (layer-shell, cursor sessions, idle-notify, toplevel-info), `Overlay` (black / refresh), pattern renderer, hotplug re-bind, config watch, CLI.
+- `src/main.rs` — daemon in one file: first-run panel integration, Wayland client (layer-shell, cursor sessions, idle-notify, toplevel-info), `Overlay` (black / refresh), pattern renderer, hotplug re-bind, config watch, CLI.
 - `src/applet.rs` — libcosmic applet: popup with enable/mode/timeout/fade + per-display dropdowns. Only writes cosmic-config.
 - `resources/` — applet + autostart `.desktop` files and icons; `packaging/` — `package.sh` and the rpmbuild spec; `install.sh` — user-level dev install.
 - `README.md` (English) and `README_RU.md` (Russian) both start with a language switcher line under the H1; keep the two in sync and both installed by the packages (`%doc` entries in the spec and the staging lines in `package.sh`).
@@ -32,13 +32,15 @@ cosmic-oled-guard is a single Rust crate building two COSMIC (Wayland) binaries:
 - Overlay layer surface: `Overlay` layer, `exclusive_zone = -1`, `KeyboardInteractivity::None` (it must never take keyboard focus; input wakes the output via idle-notify).
 - Black mode = 1×1 `wp_single_pixel_buffer_manager` buffer + viewporter + frame-callback fade. Refresh mode = 2 shm buffers in one memfd (`Xrgb8888`, 180 lines, width from aspect, ~30 fps) driven by a calloop timer that drops itself when no refresh overlay exists.
 - CLI flags (`--timeout`, `--mode`, `--fade`) override config for testing only.
+- First-run panel integration (`integrate_into_panel`, called at startup before the Wayland connection): puts `APP_ID` at index 0 of `plugins_wings.1` (right wing, leftmost) of every top-anchored panel, using cosmic-panel's cosmic-config schema — container `com.system76.CosmicPanel` key `entries: Vec<String>`, panel `com.system76.CosmicPanel.<name>` keys `anchor` (`Top`), `plugins_wings: Option<(Vec<String>, Vec<String>)>`, `plugins_center: Option<Vec<String>>` (v1, written through cosmic-config `Config::set`). If no panel is top-anchored the panel named `Panel` is used. The applet is not moved or duplicated when it already sits in another panel, a left wing or the center. The outcome is recorded in `GuardConfig::panel_applet_added` (cosmic-config key of this app) and never redone, so a user who removes the applet keeps it removed.
+- Panel integration must not require Wayland: it runs before the compositor connection, which makes it testable with `XDG_CONFIG_HOME=$(mktemp -d)` and `--dry-run` (the run then exits with "cannot connect to Wayland" after the integration).
 
 ## Gotchas
 
 - Hotplug: cosmic-comp sends `output_enter` only for `wl_output`s the client had bound when `zcosmic_toplevel_info_v1` was bound, and only when a toplevel is announced. After a new `wl_output` global `rebind_toplevel_info` calls `stop()` on the old info object and binds a fresh v1. Never send `destroy()` on a stopped info object (protocol forbids further requests).
 - Fedora COSMIC autostart: cosmic-session lacks the `autostart` feature; `/etc/xdg/autostart/cosmic-oled-guard.desktop` becomes `app-cosmic\x2doled\x2dguard@autostart.service` via systemd-xdg-autostart-generator (cosmic-session.target → xdg-desktop-autostart.target). After removing the desktop file run `systemctl --user daemon-reload`.
 - Applet entry needs `X-CosmicApplet=true`, `X-CosmicHoverPopup=Auto`, `NoDisplay=true`, `Exec=cosmic-oled-guard-applet %F`; panel membership lives in `~/.config/cosmic/com.system76.CosmicPanel.Panel/v1/plugins_{wings,center}`.
-- Testing the applet in the live panel: edit `plugins_wings` via replace with a temp name starting `.atomicwrite` (cosmic-config's watcher skips those). Any other temp name causes a second config reload while the applet has not connected yet → cosmic-panel spawns a duplicate. Always restore the user's panel config afterwards; do not leave the applet in their panel.
+- Testing the applet in the live panel: edit `plugins_wings` via replace with a temp name starting `.atomicwrite` (cosmic-config's watcher skips those). Any other temp name causes a second config reload while the applet has not connected yet → cosmic-panel spawns a duplicate. Always restore the user's panel config afterwards; do not leave the applet in their panel. To test first-run integration without touching the live panel, point `XDG_CONFIG_HOME` at a copy of `~/.config/cosmic/com.system76.CosmicPanel*` (or an empty dir — cosmic-config falls back to the `/usr/share/cosmic` defaults) and run the daemon there.
 - Do not toggle panel `autohide` in a live session for screenshots: showing the panel resized client windows and crashed cosmic-files 1.11.0 (panic in iced_tiny_skia compositor).
 - `Message` and `OutputChoice` in `applet.rs` must be `pub` (E0446 on `Application::Message`); `cosmic::iced::time::every` needs the `tokio` libcosmic feature.
 - `wl_shm::create_pool` takes `BorrowedFd` (`file.as_fd()`); `wl_shm_pool.create_buffer` takes `wl_shm::Format::{Xrgb8888,...}` directly. `wl_buffer` needs a custom `Dispatch<WlBuffer, BufferToken>` next to `delegate_noop!(... wl_buffer::WlBuffer)` for the single-pixel buffers.

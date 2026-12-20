@@ -1,7 +1,7 @@
 # Binary RPM for cosmic-oled-guard, built by ./package.sh:
 #
 #   rpmbuild -bb packaging/cosmic-oled-guard.spec \
-#       --define "version 0.2.0" \
+#       --define "version 0.2.1" \
 #       --define "pkgroot $PWD/target/pkgroot" \
 #       --define "_topdir $PWD/target/rpmbuild"
 #

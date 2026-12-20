@@ -15,6 +15,10 @@
 //!   on that output only via `wlr-layer-shell` (overlay layer), the pointer cursor is
 //!   hidden over it, and any input wakes the output up again.
 //!
+//! On the first start after installation the daemon also puts the panel applet
+//! at the leftmost position of the top panel's right wing (once per user; see
+//! `integrate_into_panel`), so nothing has to be configured by hand.
+//!
 //! Settings come from cosmic-config (written live by the `cosmic-oled-guard-applet`
 //! panel applet); command line flags can override them for testing.
 
@@ -27,7 +31,7 @@ use std::time::{Duration, Instant};
 use calloop::timer::{TimeoutAction, Timer};
 use calloop::{EventLoop, LoopHandle, RegistrationToken};
 use calloop_wayland_source::WaylandSource;
-use cosmic_config::CosmicConfigEntry;
+use cosmic_config::{ConfigGet, ConfigSet, CosmicConfigEntry};
 use cosmic_oled_guard::config::{self, GuardConfig, ScreenMode};
 use cosmic_protocols::toplevel_info::v1::client::{
     zcosmic_toplevel_handle_v1::{self, ZcosmicToplevelHandleV1},
@@ -1341,6 +1345,232 @@ delegate_noop!(State: ExtImageCopyCaptureManagerV1);
 delegate_noop!(State: ignore ExtImageCaptureSourceV1);
 
 // ---------------------------------------------------------------------------
+// Panel integration: put the applet into the top panel on first run
+// ---------------------------------------------------------------------------
+
+/// cosmic-panel's cosmic-config ids: `com.system76.CosmicPanel` holds the list
+/// of panel names (`entries`), each panel lives in
+/// `com.system76.CosmicPanel.<name>` (same schema as cosmic-panel's
+/// `CosmicPanelConfig::cosmic_config`).
+const PANEL_CONFIG_ID: &str = "com.system76.CosmicPanel";
+const PANEL_CONFIG_VERSION: u64 = 1;
+
+/// `plugins_wings` as stored by cosmic-panel: `(left/top wing, right/bottom wing)`.
+type PanelWings = (Vec<String>, Vec<String>);
+
+/// Edge a panel is anchored to (only `Top` matters here).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Deserialize)]
+enum PanelAnchor {
+    Left,
+    Right,
+    #[default]
+    Top,
+    Bottom,
+}
+
+/// One configured COSMIC panel as read from cosmic-config.
+struct PanelEntry {
+    name: String,
+    handle: cosmic_config::Config,
+    anchor: PanelAnchor,
+    wings: Option<PanelWings>,
+    center: Option<Vec<String>>,
+}
+
+impl PanelEntry {
+    fn in_left_or_center(&self) -> bool {
+        self.wings
+            .as_ref()
+            .is_some_and(|(left, _)| left.iter().any(|plugin| plugin == config::APP_ID))
+            || self
+                .center
+                .as_ref()
+                .is_some_and(|center| center.iter().any(|plugin| plugin == config::APP_ID))
+    }
+
+    fn in_right(&self) -> bool {
+        self.wings
+            .as_ref()
+            .is_some_and(|(_, right)| right.iter().any(|plugin| plugin == config::APP_ID))
+    }
+
+    fn contains_applet(&self) -> bool {
+        self.in_left_or_center() || self.in_right()
+    }
+}
+
+/// Wings with the applet at the leftmost position of the right wing, or `None`
+/// when the layout should be left alone: the applet is already first there, or
+/// the user placed it in the left wing / center.
+fn place_in_right_wing(wings: Option<PanelWings>, center: Option<&[String]>) -> Option<PanelWings> {
+    let (left, mut right) = wings.unwrap_or_default();
+    if left.iter().any(|plugin| plugin == config::APP_ID)
+        || center.is_some_and(|plugins| plugins.iter().any(|plugin| plugin == config::APP_ID))
+    {
+        return None;
+    }
+    let occurrences = right
+        .iter()
+        .filter(|plugin| *plugin == config::APP_ID)
+        .count();
+    if right.first().map(String::as_str) == Some(config::APP_ID) && occurrences == 1 {
+        return None;
+    }
+    right.retain(|plugin| plugin != config::APP_ID);
+    right.insert(0, config::APP_ID.to_string());
+    Some((left, right))
+}
+
+fn panel_names() -> Result<Vec<String>, String> {
+    let handle = cosmic_config::Config::new(PANEL_CONFIG_ID, PANEL_CONFIG_VERSION)
+        .map_err(|err| format!("{PANEL_CONFIG_ID}: {err}"))?;
+    handle
+        .get::<Vec<String>>("entries")
+        .map_err(|err| format!("{PANEL_CONFIG_ID} entries: {err}"))
+}
+
+/// Read a panel-config key, falling back to the default when the key is not
+/// set yet (cosmic-config itself falls back to `/usr/share/cosmic` defaults).
+fn panel_key<T: Default + serde::de::DeserializeOwned>(
+    handle: &cosmic_config::Config,
+    panel: &str,
+    key: &str,
+) -> T {
+    match handle.get::<T>(key) {
+        Ok(value) => value,
+        Err(cosmic_config::Error::NotFound) => T::default(),
+        Err(err) => {
+            log::warn!("panel {panel:?}: cannot read {key}: {err}");
+            T::default()
+        }
+    }
+}
+
+fn panel_entry(name: &str) -> Result<PanelEntry, String> {
+    let id = format!("{PANEL_CONFIG_ID}.{name}");
+    let handle = cosmic_config::Config::new(&id, PANEL_CONFIG_VERSION)
+        .map_err(|err| format!("{id}: {err}"))?;
+    let anchor = panel_key::<PanelAnchor>(&handle, name, "anchor");
+    let wings = panel_key::<Option<PanelWings>>(&handle, name, "plugins_wings");
+    let center = panel_key::<Option<Vec<String>>>(&handle, name, "plugins_center");
+    Ok(PanelEntry {
+        name: name.to_string(),
+        handle,
+        anchor,
+        wings,
+        center,
+    })
+}
+
+fn mark_panel_integrated(app_handle: &cosmic_config::Config) {
+    if let Err(err) = app_handle.set("panel_applet_added", true) {
+        log::warn!("panel: cannot save the integration flag: {err}");
+    }
+}
+
+/// First-run integration: put the applet at the leftmost position of the right
+/// wing of the top panel, so that after installing the package a user finds the
+/// applet in the panel without configuring anything.
+///
+/// Runs once per user: the outcome is recorded in
+/// `GuardConfig::panel_applet_added`, so removing the applet from the panel
+/// later is respected and it is not added back on the next login.
+fn integrate_into_panel(app_handle: &cosmic_config::Config) {
+    match app_handle.get_local::<bool>("panel_applet_added") {
+        Ok(true) => return,
+        Ok(false) | Err(cosmic_config::Error::NotFound) => {}
+        Err(err) => {
+            log::warn!("panel: cannot read the integration flag: {err}");
+            return;
+        }
+    }
+
+    let names = match panel_names() {
+        Ok(names) => names,
+        Err(err) => {
+            log::debug!("panel: {err}; skipping applet placement");
+            return;
+        }
+    };
+    if names.is_empty() {
+        log::debug!("panel: no COSMIC panels configured; skipping applet placement");
+        return;
+    }
+
+    let mut panels = Vec::new();
+    for name in &names {
+        match panel_entry(name) {
+            Ok(panel) => panels.push(panel),
+            Err(err) => log::warn!("panel: {err}"),
+        }
+    }
+    if panels.is_empty() {
+        return;
+    }
+
+    // Top panels are the target. Without one (custom layout), use the primary
+    // panel named "Panel".
+    let mut targets: Vec<usize> = panels
+        .iter()
+        .enumerate()
+        .filter(|(_, panel)| panel.anchor == PanelAnchor::Top)
+        .map(|(index, _)| index)
+        .collect();
+    if targets.is_empty() {
+        targets = panels
+            .iter()
+            .enumerate()
+            .filter(|(_, panel)| panel.name == "Panel")
+            .map(|(index, _)| index)
+            .collect();
+    }
+    if targets.is_empty() {
+        log::warn!("panel: no top panel found to add the OLED Guard applet to");
+        return;
+    }
+
+    // The applet is already somewhere we should not touch (a dock/side panel,
+    // or the left wing / center of a target panel): keep the user's layout.
+    for (index, panel) in panels.iter().enumerate() {
+        let in_target = targets.contains(&index);
+        if (!in_target && panel.contains_applet()) || (in_target && panel.in_left_or_center()) {
+            log::debug!(
+                "panel: applet already placed in panel {:?}; leaving the layout as is",
+                panel.name
+            );
+            mark_panel_integrated(app_handle);
+            return;
+        }
+    }
+
+    let mut placed = false;
+    for &index in &targets {
+        let panel = &mut panels[index];
+        let Some(wings) = place_in_right_wing(panel.wings.take(), panel.center.as_deref()) else {
+            // Already the first item of the right wing.
+            placed = true;
+            continue;
+        };
+        match panel.handle.set("plugins_wings", Some(wings)) {
+            Ok(()) => {
+                log::info!(
+                    "panel: added the OLED Guard applet to the right wing of panel {:?}",
+                    panel.name
+                );
+                placed = true;
+            }
+            Err(err) => log::warn!(
+                "panel: cannot write plugins_wings of panel {:?}: {err}",
+                panel.name
+            ),
+        }
+    }
+    if placed {
+        mark_panel_integrated(app_handle);
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Startup
 // ---------------------------------------------------------------------------
 
@@ -1370,6 +1600,9 @@ fn run(cli: Cli) -> Result<(), String> {
             APP_ID = config::APP_ID
         )
     })?;
+    // First run after install: put the applet into the top panel before the
+    // settings are read (the flag is stored in the same config).
+    integrate_into_panel(&config_handle);
     let config = config::load(&config_handle);
     log::info!(
         "settings: enabled={} mode={} timeout={}s fade={}s overrides={}",
@@ -1587,6 +1820,58 @@ fn run(cli: Cli) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn panel_applet_goes_to_the_leftmost_slot_of_the_right_wing() {
+        let applet = config::APP_ID;
+        let strings = |items: &[&str]| items.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+
+        // Default wings: the applet is inserted before the existing right wing.
+        let wings = Some((
+            strings(&["com.system76.CosmicAppletWorkspaces"]),
+            strings(&[
+                "com.system76.CosmicAppletInputSources",
+                "com.system76.CosmicAppletAudio",
+            ]),
+        ));
+        let (left, right) = place_in_right_wing(wings, None).unwrap();
+        assert_eq!(left, strings(&["com.system76.CosmicAppletWorkspaces"]));
+        assert_eq!(
+            right,
+            strings(&[
+                applet,
+                "com.system76.CosmicAppletInputSources",
+                "com.system76.CosmicAppletAudio"
+            ])
+        );
+
+        // No wings at all.
+        let (left, right) = place_in_right_wing(None, None).unwrap();
+        assert!(left.is_empty());
+        assert_eq!(right, strings(&[applet]));
+
+        // Already the first item of the right wing: nothing to write.
+        let wings = Some((vec![], strings(&[applet, "com.system76.CosmicAppletAudio"])));
+        assert_eq!(place_in_right_wing(wings, None), None);
+
+        // Present further right: moved to the front instead of duplicated.
+        let wings = Some((
+            vec![],
+            strings(&["com.system76.CosmicAppletTiling", applet]),
+        ));
+        let (_, right) = place_in_right_wing(wings, None).unwrap();
+        assert_eq!(right, strings(&[applet, "com.system76.CosmicAppletTiling"]));
+
+        // Placed by the user in the left wing or center: layout is left alone.
+        let wings = Some((
+            strings(&[applet]),
+            strings(&["com.system76.CosmicAppletAudio"]),
+        ));
+        assert_eq!(place_in_right_wing(wings, None), None);
+        let wings = Some((vec![], strings(&["com.system76.CosmicAppletAudio"])));
+        let center = strings(&[applet]);
+        assert_eq!(place_in_right_wing(wings, Some(&center)), None);
+    }
 
     #[test]
     fn hsv_primaries() {

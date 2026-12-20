@@ -27,9 +27,9 @@ Settings live in cosmic-config and are edited from a **COSMIC panel applet**
 ### RPM / DEB packages (recommended)
 
 ```bash
-packaging/package.sh          # builds dist/cosmic-oled-guard-0.2.0-1.fc44.x86_64.rpm and dist/cosmic-oled-guard_0.2.0_amd64.deb
-sudo dnf install ./dist/cosmic-oled-guard-0.2.0-1.fc44.x86_64.rpm   # Fedora
-sudo apt install ./dist/cosmic-oled-guard_0.2.0_amd64.deb           # Debian/Ubuntu
+packaging/package.sh          # builds dist/cosmic-oled-guard-0.2.1-1.fc44.x86_64.rpm and dist/cosmic-oled-guard_0.2.1_amd64.deb
+sudo dnf install ./dist/cosmic-oled-guard-0.2.1-1.fc44.x86_64.rpm   # Fedora
+sudo apt install ./dist/cosmic-oled-guard_0.2.1_amd64.deb           # Debian/Ubuntu
 sudo dnf remove cosmic-oled-guard                                   # uninstall
 sudo apt remove cosmic-oled-guard
 ```
@@ -72,12 +72,21 @@ journalctl --user -u 'app-cosmic\x2doled\x2dguard@autostart.service' -f
 After removing the package / the autostart file, `systemctl --user daemon-reload`
 is enough.
 
-### Adding the applet to the panel
+### The applet in the panel
 
-1. COSMIC Settings → **Desktop → Panel → Configure panel applets → Add** →
-   **OLED Guard** (the applet registers itself as soon as the package is
-   installed).
-2. Clicking the icon (a monitor with a crescent moon) opens all settings.
+On the first start after installing the package, the daemon puts the applet
+into the **top panel** automatically: the leftmost position of the right wing
+(next to the system tray, before the input-source indicator). Nothing has to be
+configured by hand.
+
+This placement happens once per user (recorded in the cosmic-config key
+`panel_applet_added`): if you remove the applet from the panel, it stays
+removed on the next login. It can always be added back via COSMIC Settings →
+**Desktop → Panel → Configure panel applets → Add → OLED Guard**, and dragging
+it in that list works as usual. Layouts without a top panel get the applet in
+the panel named `Panel` instead.
+
+Clicking the icon (a monitor with a crescent moon) opens all settings.
 
 The applet is the extension point because COSMIC has no GNOME-style extension
 API: native panel applets are ordinary Rust/libcosmic Wayland clients.
@@ -103,8 +112,9 @@ Everything applies immediately, without restarting the daemon. Settings are
 stored in cosmic-config: `~/.config/cosmic/io.github.cosmic_oled_guard/v1/<field>`
 (RON, one file per field): `enabled`, `mode` (`Black` / `Refresh`),
 `timeout_secs`, `fade_secs`, `outputs`
-(`{"eDP-1": (enabled: None, timeout_secs: Some(120))}`). No config file has to
-be created — missing fields fall back to their defaults (enabled, black, 5 min,
+(`{"eDP-1": (enabled: None, timeout_secs: Some(120))}`), `panel_applet_added`
+(bookkeeping for the one-time panel placement). No config file has to be
+created — missing fields fall back to their defaults (enabled, black, 5 min,
 fade 2 s).
 
 The daemon watches the cosmic-config directory and applies changes live; when
@@ -216,7 +226,7 @@ Live checks:
 
 ```
 src/lib.rs, src/config.rs   shared: GuardConfig (cosmic-config), ScreenMode, parsers, outputs.json
-src/main.rs                 daemon: Wayland client, overlays, pixel refresh, hotplug, config watch
+src/main.rs                 daemon: first-run panel placement, Wayland client, overlays, pixel refresh, hotplug, config watch
 src/applet.rs               libcosmic panel applet: all settings in one popover
 resources/                  desktop entries (applet, autostart) and SVG icons
 packaging/package.sh        builds release + RPM + DEB into dist/

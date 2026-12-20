@@ -79,5 +79,6 @@ reload_user_manager
 echo
 echo "Done."
 echo "  * The daemon starts at the next login (or now: systemctl --user start '$AUTOSTART_UNIT')."
-echo "  * Add the applet: COSMIC Settings -> Desktop -> Panel -> Configure panel applets -> Add -> OLED Guard."
-echo "  * Settings: add it to the panel and click the icon."
+echo "  * The daemon adds the applet to the top panel on its first start (or add it manually:"
+echo "    COSMIC Settings -> Desktop -> Panel -> Configure panel applets -> Add -> OLED Guard)."
+echo "  * Click the applet icon to open all settings."

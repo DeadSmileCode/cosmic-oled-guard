@@ -26,9 +26,9 @@ COSMIC** (все настройки в одном поповере). Прове�
 ### Пакеты RPM / DEB (рекомендуется)
 
 ```bash
-packaging/package.sh          # собирает dist/cosmic-oled-guard-0.2.0-1.fc44.x86_64.rpm и dist/cosmic-oled-guard_0.2.0_amd64.deb
-sudo dnf install ./dist/cosmic-oled-guard-0.2.0-1.fc44.x86_64.rpm   # Fedora
-sudo apt install ./dist/cosmic-oled-guard_0.2.0_amd64.deb           # Debian/Ubuntu
+packaging/package.sh          # собирает dist/cosmic-oled-guard-0.2.1-1.fc44.x86_64.rpm и dist/cosmic-oled-guard_0.2.1_amd64.deb
+sudo dnf install ./dist/cosmic-oled-guard-0.2.1-1.fc44.x86_64.rpm   # Fedora
+sudo apt install ./dist/cosmic-oled-guard_0.2.1_amd64.deb           # Debian/Ubuntu
 sudo dnf remove cosmic-oled-guard                                   # удаление
 sudo apt remove cosmic-oled-guard
 ```
@@ -71,9 +71,18 @@ journalctl --user -u 'app-cosmic\x2doled\x2dguard@autostart.service' -f
 
 ### Апплет в панели
 
-1. COSMIC Settings → **Desktop → Panel → Configure panel applets → Add** →
-   **OLED Guard** (апплет регистрируется сам, как только установлен пакет).
-2. Клик по иконке (монитор с полумесяцем) открывает все настройки.
+При первом запуске после установки пакета демон сам добавляет апплет в
+**верхнюю панель**: в самое начало правой группы (рядом с системным треем,
+перед индикатором раскладки). Настраивать вручную ничего не нужно.
+
+Добавление делается один раз для пользователя (отмечается в ключе
+cosmic-config `panel_applet_added`): если убрать апплет из панели, при
+следующем входе он не вернётся. Обратно его всегда можно добавить через
+COSMIC Settings → **Desktop → Panel → Configure panel applets → Add → OLED
+Guard** и перетаскивать в списке как обычно. Если верхней панели нет, апплет
+добавляется в панель с именем `Panel`.
+
+Клик по иконке (монитор с полумесяцем) открывает все настройки.
 
 Апплет в настройках COSMIC Settings объясняется тем, что у COSMIC нет API
 расширений как в GNOME: штатная точка расширения — панельные апплеты
@@ -99,7 +108,8 @@ journalctl --user -u 'app-cosmic\x2doled\x2dguard@autostart.service' -f
 Всё применяется сразу, без перезапуска демона. Настройки хранятся в
 cosmic-config: `~/.config/cosmic/io.github.cosmic_oled_guard/v1/<поле>` (RON,
 по файлу на поле): `enabled`, `mode` (`Black` / `Refresh`), `timeout_secs`,
-`fade_secs`, `outputs` (`{"eDP-1": (enabled: None, timeout_secs: Some(120))}`).
+`fade_secs`, `outputs` (`{"eDP-1": (enabled: None, timeout_secs: Some(120))}`),
+`panel_applet_added` (служебная отметка об однократном добавлении в панель).
 Файл конфигурации создавать не нужно — отсутствующие поля берут значения по
 умолчанию (enabled, black, 5 мин, fade 2 с).
 
@@ -211,7 +221,7 @@ cargo fmt
 
 ```
 src/lib.rs, src/config.rs   общее: GuardConfig (cosmic-config), ScreenMode, парсеры, outputs.json
-src/main.rs                 демон: Wayland-клиент, оверлеи, pixel-refresh, hotplug, наблюдение за конфигом
+src/main.rs                 демон: добавление апплета в панель при первом запуске, Wayland-клиент, оверлеи, pixel-refresh, hotplug, наблюдение за конфигом
 src/applet.rs               панельный апплет libcosmic: все настройки в поповере
 resources/                  desktop-файлы (апплет, автозапуск) и SVG-иконки
 packaging/package.sh        сборка release + RPM + DEB в dist/
